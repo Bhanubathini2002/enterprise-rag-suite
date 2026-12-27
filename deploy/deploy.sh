@@ -4,8 +4,19 @@
 # both resource-limited. LLM generation via the Grok proxy already on this
 # VPS: deploy/llm_env.sh copies its key server-to-server into .env (never
 # printed/committed); absent key -> extractive mode, deploy continues.
+#
+# Fast path (CD): API_IMAGE/FRONTEND_IMAGE are GHCR tags built in GitHub
+# Actions; this script only pulls + restarts. GHCR token arrives on stdin
+# (GHCR_TOKEN_STDIN=1), is used for docker login, and logged out right after
+# the pull; it expires with the Actions job. Previous image tags are
+# recorded before switching and restored automatically if the health gate
+# fails. Manual runs without API_IMAGE fall back to building on-server.
 set -euo pipefail
 cd /opt/enterprise-rag-suite
+GHCR_TOKEN=""
+if [ "${GHCR_TOKEN_STDIN:-}" = "1" ]; then
+  IFS= read -r GHCR_TOKEN || true
+fi
 PORT=3400
 FRONTEND_PORT=3401
 SITE=rag.187-4-213-4.sslip.io
@@ -45,8 +56,71 @@ chmod 600 .env
 # proxy env -> warning + extractive mode, deploy continues.
 bash deploy/llm_env.sh /root/EasyCLIProxyAPI/client.env .env ||   echo "WARNING: llm_env.sh failed; continuing in extractive mode" >&2
 
-# --- Build + start (resource-limited; see docker-compose.demo.yml). ---
-docker compose -f docker-compose.demo.yml up -d --build
+# --- Clean orphaned on-server builds from a cancelled deploy of THIS app ---
+# Only processes whose cwd is this app dir and whose cmdline is a docker
+# compose/build or npm/next build; never the running containers, never
+# other projects' builds on this shared VPS.
+for pid in $(pgrep -f 'docker( compose| build| buildx)|npm (ci|run build)|next build' 2>/dev/null || true); do
+  [ "$pid" = "$$" ] && continue
+  cwd="$(readlink "/proc/${pid}/cwd" 2>/dev/null || true)"
+  case "$cwd" in
+    /opt/enterprise-rag-suite|/opt/enterprise-rag-suite/*)
+      echo "killing orphaned build process ${pid} (cwd=${cwd})"
+      kill "$pid" 2>/dev/null || true
+      ;;
+  esac
+done
+
+# --- Record previous image tags for rollback (before switching). ---
+PREV_API_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" 2>/dev/null || true)"
+PREV_FRONTEND_IMAGE="$(docker inspect --format '{{.Config.Image}}' "$FRONTEND_CONTAINER" 2>/dev/null || true)"
+{
+  printf 'PREV_API_IMAGE=%s\n' "$PREV_API_IMAGE"
+  printf 'PREV_FRONTEND_IMAGE=%s\n' "$PREV_FRONTEND_IMAGE"
+} > .deploy-prev.env
+echo "previous images: api=${PREV_API_IMAGE:-none} frontend=${PREV_FRONTEND_IMAGE:-none}"
+
+rollback() {
+  echo "ROLLBACK: restoring previous images api=${PREV_API_IMAGE:-none} frontend=${PREV_FRONTEND_IMAGE:-none}" >&2
+  if [ -n "$PREV_API_IMAGE" ]; then
+    if [ -n "$PREV_FRONTEND_IMAGE" ]; then
+      API_IMAGE="$PREV_API_IMAGE" FRONTEND_IMAGE="$PREV_FRONTEND_IMAGE" \
+        docker compose -f docker-compose.demo.yml up -d --no-build || true
+    else
+      # First frontend deploy: old shape was api-only behind Caddy.
+      docker rm -f "$FRONTEND_CONTAINER" >/dev/null 2>&1 || true
+      API_IMAGE="$PREV_API_IMAGE" \
+        docker compose -f docker-compose.demo.yml up -d --no-build api || true
+    fi
+    for i in $(seq 1 24); do
+      curl -sf --max-time 5 "http://127.0.0.1:${PORT}/health" >/dev/null && break
+      sleep 5
+    done
+    echo "rollback health: $(curl -s --max-time 5 "http://127.0.0.1:${PORT}/health" || echo unreachable)" >&2
+  fi
+}
+
+# --- Pull prebuilt images (CD) or build locally (manual fallback). ---
+if [ -n "${API_IMAGE:-}" ] && [ -n "${FRONTEND_IMAGE:-}" ]; then
+  echo "pulling ${API_IMAGE} + ${FRONTEND_IMAGE}"
+  if [ -n "$GHCR_TOKEN" ]; then
+    printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER:-bhanubathini2002}" --password-stdin >/dev/null
+    GHCR_TOKEN=""
+  fi
+  pull_ok=1
+  API_IMAGE="$API_IMAGE" FRONTEND_IMAGE="$FRONTEND_IMAGE" \
+    docker compose -f docker-compose.demo.yml pull api frontend || pull_ok=0
+  docker logout ghcr.io >/dev/null 2>&1 || true
+  if [ "$pull_ok" != 1 ]; then
+    echo "ERROR: image pull failed; running containers untouched." >&2
+    exit 1
+  fi
+  API_IMAGE="$API_IMAGE" FRONTEND_IMAGE="$FRONTEND_IMAGE" \
+    docker compose -f docker-compose.demo.yml up -d --no-build
+else
+  echo "no API_IMAGE/FRONTEND_IMAGE set; building on-server (manual fallback)"
+  docker compose -f docker-compose.demo.yml up -d --build
+fi
 
 # --- Health gate with retries (loaded VPS: be patient). ---
 ok=0
@@ -57,6 +131,7 @@ done
 if [ "$ok" != 1 ]; then
   echo "ERROR: health check failed after retries; container logs:" >&2
   docker logs --tail 100 "$CONTAINER" >&2 || true
+  rollback
   exit 1
 fi
 echo "health OK: http://127.0.0.1:${PORT}/health"
@@ -68,6 +143,7 @@ done
 if [ "$ok" != 1 ]; then
   echo "ERROR: frontend health check failed after retries; container logs:" >&2
   docker logs --tail 100 "$FRONTEND_CONTAINER" >&2 || true
+  rollback
   exit 1
 fi
 echo "frontend health OK: http://127.0.0.1:${FRONTEND_PORT}/health"
@@ -157,4 +233,9 @@ if [ "$caddy_status" != "skipped" ]; then
     || echo "WARNING: https://${SITE}/health not answering yet (TLS issuance may still be in progress)" >&2
 fi
 
+{
+  printf 'API_IMAGE=%s\n' "${API_IMAGE:-enterprise-rag-suite:demo}"
+  printf 'FRONTEND_IMAGE=%s\n' "${FRONTEND_IMAGE:-enterprise-rag-suite:frontend}"
+  printf 'DEPLOY_SHA=%s\n' "${DEPLOY_SHA:-manual}"
+} > .deploy-current.env
 echo "DEPLOYED demo: https://${SITE}/  (chat: https://${SITE}/chat/semantic-hr, local api: http://127.0.0.1:${PORT}/health)"

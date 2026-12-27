@@ -1,11 +1,14 @@
-# VPS live-demo shape: single api container. LLM generation is optional:
+# VPS live-demo shape: api + frontend. CD builds images in GitHub Actions,
+# pushes to GHCR tagged by commit SHA, VPS pulls (API_IMAGE/FRONTEND_IMAGE
+# env set by deploy.sh); local/manual runs fall back to building here.
+# LLM generation is optional:
 # set LLM_BASE_URL/LLM_API_KEY/LLM_MODEL in the server .env only (never in
 # this repo); empty values keep the deterministic extractive path.
 # Full enterprise shape (Postgres+pgvector/Redis) is docker-compose.prod.yml.
 services:
   api:
     container_name: enterprise-rag-suite-api
-    image: enterprise-rag-suite:demo
+    image: ${API_IMAGE:-enterprise-rag-suite:demo}
     build: .
     restart: unless-stopped
     env_file: [.env]
@@ -43,7 +46,7 @@ services:
 
   frontend:
     container_name: enterprise-rag-suite-frontend
-    image: enterprise-rag-suite:frontend
+    image: ${FRONTEND_IMAGE:-enterprise-rag-suite:frontend}
     build: ./frontend
     restart: unless-stopped
     environment:
