@@ -127,6 +127,11 @@ export interface DatasetInfo {
   license?: string;
   url?: string;
   count?: number | null;
+  chunks?: number | null;
+  commercial_use?: string;
+  login_required?: boolean;
+  attribution?: string;
+  mode?: string;
   kind?: string;
 }
 export const SYNTHETIC_DATASET: DatasetInfo = {

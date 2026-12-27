@@ -18,7 +18,7 @@ from . import PROJECT_META, build_registry
 from .core import Metrics, Principal, Tracer, ingest, verify_jwt_hs256
 from .evalharness import run_golden_eval, run_retrieval_eval
 from .generation import GroundedGenerator, LLMConfig
-from .ui import INFO_BY_ID, chat_html, dataset_info, landing_html
+from .ui import INFO_BY_ID, chat_html, dataset_info, landing_html, sample_questions
 
 log = logging.getLogger("ragsuite")
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(message)s")
@@ -197,7 +197,7 @@ def create_app(
             "use_case": info["use_case"],
             "why": info["why"],
             "chat_url": f"/chat/{project_id}",
-            "suggested_questions": info["questions"],
+            "suggested_questions": sample_questions(project_id),
             "dataset": dataset_info(project_id),
             "llm_generation": generator.enabled,
         }

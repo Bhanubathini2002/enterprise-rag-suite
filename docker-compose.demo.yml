@@ -49,6 +49,7 @@ services:
     environment:
       # CopilotKit runtime (in this container) -> FastAPI brain (api service).
       RAG_API_URL: "http://api:8000"
+      COPILOTKIT_TELEMETRY_DISABLED: "true"
       PORT: "3000"
     ports: ["127.0.0.1:3401:3000"]
     depends_on: [api]

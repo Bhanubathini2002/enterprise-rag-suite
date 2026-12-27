@@ -48,10 +48,18 @@ def test_project_metadata_endpoint():
 
 
 def test_dataset_badge_fallback_is_honest():
-    # Until the real-datasets registry lands, badge must say synthetic.
+    # Registry landed (configs/datasets.json): badge names the real source,
+    # its license/commercial-use status, and that synthetic still serves.
     info = dataset_info("semantic-hr")
     if info["kind"] == "synthetic":
         assert "Synthetic" in info["name"]
+    else:
+        assert "OPM" in info["name"] and "public domain" in info["license"]
+        assert "synthetic seed serving by default" in info["mode"]
+    # NC source must never imply commercial clearance.
+    fin = dataset_info("hierarchical-filings")
+    if fin["kind"] == "public":
+        assert fin["commercial_use"] == "no" and "NC" in fin["license"]
 
 
 def test_chat_ui_is_xss_safe_by_construction():
@@ -60,8 +68,8 @@ def test_chat_ui_is_xss_safe_by_construction():
     assert "innerHTML" not in page
     assert "textContent" in page
     assert "sessionStorage" in page
-    # No external assets (CSP/offline safe).
-    assert "http://" not in page and "https://" not in page
+    # No external assets (CSP/offline safe); dataset badge anchor href is ok.
+    assert '<script src="http' not in page and '<link href="http' not in page
 
 
 def _fake_transport(captured):

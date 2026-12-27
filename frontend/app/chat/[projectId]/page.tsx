@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ChatClient from "@/components/ChatClient";
 import { PROJECT_BY_ID } from "@/lib/projects";
-import { datasetLabel, fetchDataset } from "@/lib/datasets";
+import { datasetLabel, fetchProjectMeta } from "@/lib/datasets";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,8 @@ export default async function ChatPage({
   const { projectId } = await params;
   const project = PROJECT_BY_ID[projectId];
   if (!project) notFound();
-  const dataset = await fetchDataset(projectId);
+  const meta = await fetchProjectMeta(projectId);
+  const dataset = meta.dataset;
   return (
     <div className="chat-wrap">
       <div className="chat-head">
@@ -33,7 +34,7 @@ export default async function ChatPage({
           <span className="badge">{datasetLabel(dataset)}</span>
         )}
       </div>
-      <ChatClient project={project} />
+      <ChatClient project={project} questions={meta.suggested_questions} />
     </div>
   );
 }

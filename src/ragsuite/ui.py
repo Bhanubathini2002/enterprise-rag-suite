@@ -156,28 +156,53 @@ def _dataset_registry() -> dict:
     except Exception:
         pass
     root = Path(__file__).resolve().parents[2]
-    for candidate in (root / "docs" / "datasets.json", root / "datasets.json"):
+    for candidate in (
+        root / "configs" / "datasets.json",
+        root / "docs" / "datasets.json",
+        root / "datasets.json",
+    ):
         try:
             if candidate.is_file():
                 data = json.loads(candidate.read_text())
                 if isinstance(data, dict):
-                    return data
+                    # Merged registry shape: {"projects": {id: {...}}, ...}
+                    projects = data.get("projects")
+                    return projects if isinstance(projects, dict) else data
         except Exception:
             continue
     return {}
 
 
 def dataset_info(project_id: str) -> dict:
+    """Badge data from configs/datasets.json. Real-data mode is opt-in and
+    synthetic seed remains the serving default, so the badge must not imply
+    the chatbot is already answering from the public dataset, nor that
+    NC/GPL sources carry commercial clearance."""
     entry = _dataset_registry().get(project_id)
-    if isinstance(entry, dict) and entry.get("name"):
+    if isinstance(entry, dict) and (entry.get("dataset_name") or entry.get("name")):
         return {
-            "name": str(entry["name"]),
+            "name": str(entry.get("dataset_name") or entry["name"]),
             "license": str(entry.get("license", "")),
-            "url": str(entry.get("url", "")),
-            "count": entry.get("count"),
+            "url": str(entry.get("source_url") or entry.get("url", "")),
+            "count": entry.get("fetched_records", entry.get("count")),
+            "chunks": entry.get("fetched_chunks"),
+            "commercial_use": str(entry.get("commercial_use", "")),
+            "login_required": bool(entry.get("login_required", False)),
+            "attribution": str(entry.get("attribution", "")),
             "kind": "public",
+            "mode": "real-data opt-in; synthetic seed serving by default",
         }
     return dict(_SYNTHETIC)
+
+
+def sample_questions(project_id: str) -> list[str]:
+    entry = _dataset_registry().get(project_id)
+    if isinstance(entry, dict):
+        qs = entry.get("sample_questions")
+        if isinstance(qs, list) and qs:
+            return [str(q) for q in qs][:3]
+    info = INFO_BY_ID.get(project_id)
+    return list(info["questions"]) if info else []
 
 
 def _badge(info: dict) -> str:

@@ -17,9 +17,12 @@ interface Evidence {
   trace: Record<string, unknown>;
 }
 
-function Suggestions({ project }: { project: ProjectInfo }) {
+function Suggestions({ questions }: { questions: string[] }) {
   useConfigureSuggestions({
-    suggestions: project.questions.map((q) => ({ title: q, message: q })),
+    suggestions: questions.map((q) => ({
+      title: q.length > 80 ? q.slice(0, 77) + "…" : q,
+      message: q,
+    })),
     available: "always",
   });
   return null;
@@ -86,10 +89,16 @@ function EvidencePanel({ projectId }: { projectId: string }) {
   );
 }
 
-export default function ChatClient({ project }: { project: ProjectInfo }) {
+export default function ChatClient({
+  project,
+  questions,
+}: {
+  project: ProjectInfo;
+  questions?: string[];
+}) {
   return (
     <CopilotKitProvider runtimeUrl="/api/copilotkit" agentId={project.id}>
-      <Suggestions project={project} />
+      <Suggestions questions={questions?.length ? questions : project.questions} />
       <div className="chat-box">
         <CopilotChat
           agentId={project.id}
