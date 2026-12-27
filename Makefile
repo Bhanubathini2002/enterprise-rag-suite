@@ -1,4 +1,4 @@
-.PHONY: setup test lint run demo eval
+.PHONY: setup test lint run demo eval fetch-datasets eval-real
 setup:
 	uv venv .venv --python 3.12
 	uv pip install --python .venv/bin/python -e ".[dev]"
@@ -12,3 +12,7 @@ demo:
 	PYTHONPATH=src .venv/bin/python -m ragsuite.__main__
 eval:
 	PYTHONPATH=src .venv/bin/python -m ragsuite.__main__ --eval
+fetch-datasets:
+	python3 scripts/fetch_datasets.py list
+eval-real:
+	python3 scripts/eval_datasets.py

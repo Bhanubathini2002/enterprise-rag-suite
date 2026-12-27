@@ -38,3 +38,27 @@ retrieval/routing/harness correctness, not a production LLM.
 ## RAFT harness (no trained model)
 - {"n": 6, "mean_token_overlap": 1.0, "citation_rate": 0.833, "reasoning_rate": 1.0, "trained_model_evaluated": false}
 - `trained_model_evaluated: false` — harness sanity check on gold-format outputs only.
+
+## Real-data eval (2026-12-27, fetched samples, separate from synthetic above)
+
+Deterministic hashing embedder on real text — these measure the local fake,
+not a production embedding model/LLM. Full provenance: docs/DATASETS.md.
+Fetched to local cache only; no rows committed.
+
+| Dataset | Records | Chunks indexed | Queries | Recall@3 | MRR | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| OPM HR (semantic-hr corpus) | 8 pages | 124 | — | — | — | Corpus-only, public domain |
+| BEIR SciFact (benchmark) | 300 | 5,183 corpus | 300 | 0.1908 | 0.1596 | qrels test labels |
+| CUAD (hybrid-legal) | 146 QA / 20 contracts | 888 | 146 | 0.0616 | 0.0403 | BM25+vector+RRF; questions are generic clause-category templates, hard across contracts |
+| FinanceBench sample | 100 | 125 evidence | 100 | 0.17 | 0.1941 | CC BY-NC, eval-only |
+| ChartQA sample | 100 | 100 | 100 | 0.03 | 0.0293 | Images not redistributed; text-only chunk, retrieval not meaningful until vision provider |
+| Support tickets | 100 | 100 | 100 | 1.0 | 0.9783 | Query includes ticket body excerpt — self-match, inflated; CC BY-NC |
+| MultiWOZ 2.2 | 100 | 100 | 100 | 0.12 | 0.1038 | First user turn vs system turns |
+| PubMedQA labeled | 100 | 330 | 100 | 0.3999 | 0.7379 | Labels yes 58 / no 26 / maybe 16; research QA only |
+
+Derived: adaptive tiers over 946 real queries — single-retrieval 682,
+multi-hop 241, direct 23 (heuristic labels). RAFT oracle/distractor examples
+derived from CUAD+FinanceBench records: 246 (no model trained).
+Not fetched: Elliptic + IBM AML (Kaggle login), EDGAR filing (needs SEC
+contact User-Agent; script ready). Synthetic golden above remains 12/12 —
+never blend the two.
