@@ -5,7 +5,6 @@ import {
   CopilotChat,
   CopilotKitProvider,
   useAgent,
-  useConfigureSuggestions,
 } from "@copilotkit/react-core/v2";
 import type { ProjectInfo } from "@/lib/projects";
 import type { RagCitation } from "@/lib/rag-agent";
@@ -17,15 +16,32 @@ interface Evidence {
   trace: Record<string, unknown>;
 }
 
-function Suggestions({ questions }: { questions: string[] }) {
-  useConfigureSuggestions({
-    suggestions: questions.map((q) => ({
-      title: q.length > 80 ? q.slice(0, 77) + "…" : q,
-      message: q,
-    })),
-    available: "always",
-  });
-  return null;
+/** Clickable starter questions — state-aware list from the API (real-data
+ * questions only while that project actually serves real data). */
+function StarterQuestions({
+  projectId,
+  questions,
+}: {
+  projectId: string;
+  questions: string[];
+}) {
+  const { agent } = useAgent({ agentId: projectId });
+  if (!questions.length) return null;
+  const ask = (q: string) => {
+    if (!agent) return;
+    agent.addMessage({ id: crypto.randomUUID(), role: "user", content: q });
+    void agent.runAgent();
+  };
+  return (
+    <div className="starters">
+      <span className="starters-label">Try asking:</span>
+      {questions.map((q) => (
+        <button key={q} type="button" className="chip" onClick={() => ask(q)}>
+          {q}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function EvidencePanel({ projectId }: { projectId: string }) {
@@ -98,7 +114,10 @@ export default function ChatClient({
 }) {
   return (
     <CopilotKitProvider runtimeUrl="/api/copilotkit" agentId={project.id}>
-      <Suggestions questions={questions?.length ? questions : project.questions} />
+      <StarterQuestions
+        projectId={project.id}
+        questions={questions?.length ? questions : project.questions}
+      />
       <div className="chat-box">
         <CopilotChat
           agentId={project.id}

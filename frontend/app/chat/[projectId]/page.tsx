@@ -25,7 +25,20 @@ export default async function ChatPage({
         <h1>
           {project.technique} — {project.use_case}
         </h1>
-        <p className="sub">{project.why}</p>
+        <dl className="intro">
+          <div>
+            <dt>Problem</dt>
+            <dd>{project.problem}</dd>
+          </div>
+          <div>
+            <dt>How it works</dt>
+            <dd>{project.how}</dd>
+          </div>
+          <div>
+            <dt>Why this technique</dt>
+            <dd>{project.why}</dd>
+          </div>
+        </dl>
         {dataset.url ? (
           <a className="badge" href={dataset.url} rel="noopener noreferrer">
             {datasetLabel(dataset)}

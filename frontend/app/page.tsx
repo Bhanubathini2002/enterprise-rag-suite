@@ -17,6 +17,16 @@ export default async function Landing() {
             isolation, ACLs, mandatory citations, abstention, evals and observability.
             Pick a track to open its chatbot.
           </p>
+          <p className="recruiter">
+            <strong>For recruiters / hiring managers:</strong> this suite shows
+            10 RAG techniques each matched to the enterprise problem it actually
+            solves — with ACLs, mandatory citations, abstention instead of
+            hallucination, evals, and a production deploy (CI/CD, health gates,
+            rollback). Open any chatbot, click a starter question, and check the
+            evidence panel. Honest limits: demo-scale data (each badge names its
+            dataset and license; some are synthetic or local/eval-only), and RAFT
+            is a training pipeline, not a trained model.
+          </p>
         </div>
       </header>
       <main className="wrap">
@@ -27,7 +37,9 @@ export default async function Landing() {
                 <Link href={`/chat/${p.id}`}>{p.technique}</Link>
               </h2>
               <p className="use">{p.use_case}</p>
-              <p className="why">{p.why}</p>
+              <p className="why">
+                <strong>Problem:</strong> {p.problem}
+              </p>
               {datasets[i].url ? (
                 <a className="badge" href={datasets[i].url} rel="noopener noreferrer">
                   {datasetLabel(datasets[i])}
