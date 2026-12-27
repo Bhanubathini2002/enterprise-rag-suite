@@ -17,9 +17,8 @@ export default async function Landing() {
             isolation, ACLs, mandatory citations, abstention, evals and observability.
             Pick a track to open its chatbot.
           </p>
-          <p className="recruiter">
-            <strong>For recruiters / hiring managers:</strong> this suite shows
-            10 RAG techniques each matched to the enterprise problem it actually
+          <p className="about">
+            <strong>About this suite:</strong> ten RAG techniques each matched to the enterprise problem it actually
             solves — with ACLs, mandatory citations, abstention instead of
             hallucination, evals, and a production deploy (CI/CD, health gates,
             rollback). Open any chatbot, click a starter question, and check the
