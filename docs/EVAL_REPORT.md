@@ -59,6 +59,23 @@ Fetched to local cache only; no rows committed.
 Derived: adaptive tiers over 946 real queries — single-retrieval 682,
 multi-hop 241, direct 23 (heuristic labels). RAFT oracle/distractor examples
 derived from CUAD+FinanceBench records: 246 (no model trained).
-Not fetched: Elliptic + IBM AML (Kaggle login), EDGAR filing (needs SEC
-contact User-Agent; script ready). Synthetic golden above remains 12/12 —
-never blend the two.
+Not fetched: IBM AML (Kaggle; smallest file 476 MB, user decision pending),
+EDGAR filing (needs SEC contact User-Agent; script ready). Synthetic golden
+above remains 12/12 — never blend the two.
+
+### Elliptic graph — local-only aggregate eval (CC BY-NC-ND 4.0)
+
+Downloaded by the user under their own Kaggle account 2026-12-27 into the
+local cache; data is never committed or served publicly, and only aggregate
+counts/metrics are reported here (no node ids or rows). Verified actuals match
+the registry expectation exactly: **203,769 nodes / 234,355 edges**; labels
+illicit 4,545 · licit 42,019 · unknown 157,205. Load 0.56s, peak RSS ~185 MB.
+Undirected graph: 49 components (largest 7,880), mean degree 2.30, max 473,
+no isolated nodes. Over 500 illicit seeds: mean 1-hop neighborhood 1.9,
+mean 2-hop neighborhood 24.1, mean labeled-illicit precision within 2 hops
+0.605, illicit recall within 2 hops of seeds 0.117. Illicit-neighbor ranking
+(in-sample homophily diagnostic, not a classifier; illicit base rate among
+labeled nodes 0.098): average precision 0.232, precision@100 0.14,
+precision@1000 0.579, recall@1000 0.127. Reproduce locally with
+`python scripts/eval_elliptic_local.py` after placing the Kaggle CSVs in the
+dataset cache.

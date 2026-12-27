@@ -14,6 +14,7 @@ python scripts/fetch_datasets.py list
 python scripts/fetch_datasets.py fetch opm-hr cuad financebench pubmedqa chartqa support-tickets multiwoz scifact
 SEC_USER_AGENT="Your Name you@example.com" python scripts/fetch_datasets.py fetch edgar
 python scripts/eval_datasets.py   # real-data eval, reported separately from synthetic
+python scripts/eval_elliptic_local.py  # local-only Elliptic aggregate eval (NC-ND)
 ```
 
 ## Per-project mapping
@@ -73,7 +74,7 @@ retrieval benchmark, not HR data.
 
 | Source | Exact login needed | What to download | Then |
 |---|---|---|---|
-| Elliptic | Free Kaggle account + accept dataset terms at kaggle.com/datasets/ellipticco/elliptic-data-set | `elliptic_txs_classes.csv`, `elliptic_txs_edgelist.csv` (features optional, ~690 MB) | `ragsuite.datasets.load_elliptic_local(classes, edgelist)` |
+| Elliptic | Free Kaggle account + accept dataset terms at kaggle.com/datasets/ellipticco/elliptic-data-set | `elliptic_txs_classes.csv`, `elliptic_txs_edgelist.csv` (features optional, ~690 MB) | Downloaded by user 2026-12-27 into local cache only; verified 203,769 nodes / 234,355 edges. `scripts/eval_elliptic_local.py` (aggregate metrics only) |
 | IBM AMLworld | Free Kaggle account at kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml | e.g. `HI-Small_Trans.csv` (~5M rows; sample locally) | `ragsuite.datasets.load_ibm_aml_local(csv)` |
 | SEC EDGAR | No account; SEC fair access requires a declared User-Agent with a real contact email | — | `SEC_USER_AGENT="Your Name you@example.com"` env for the fetch script |
 

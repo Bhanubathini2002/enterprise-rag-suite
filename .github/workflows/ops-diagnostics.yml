@@ -1,0 +1,42 @@
+name: ops-diagnostics
+# Read-only VPS diagnostics via the CD SSH channel (dispatch only).
+# Prints container status/logs, load/memory, and localhost API probes.
+# Never prints .env or secret values.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Configure SSH (pinned VPS host key)
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          echo '187.4.213.4 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtNJe41dBEqNMd268vxu6SSE1DrNtPlo/bCT/N7gw3B' > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: VPS diagnostics (read-only)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" 'bash -s' <<'EOS'
+          set +e
+          echo "== uptime/load"; uptime
+          echo "== memory"; free -h
+          echo "== containers"; docker ps -a --filter name=enterprise-rag-suite --format '{{.Names}} {{.Image}} {{.Status}} {{.Ports}}'
+          echo "== deploy state"; cat /opt/enterprise-rag-suite/.deploy-current.env 2>/dev/null; cat /opt/enterprise-rag-suite/.deploy-prev.env 2>/dev/null
+          echo "== api logs (tail 80)"; docker logs --tail 80 enterprise-rag-suite-api 2>&1
+          echo "== frontend logs (tail 80)"; docker logs --tail 80 enterprise-rag-suite-frontend 2>&1
+          echo "== localhost api health"; curl -sS -m 10 -w '\n%{http_code}\n' http://127.0.0.1:3400/health
+          echo "== localhost api ready"; curl -sS -m 10 -w '\n%{http_code}\n' http://127.0.0.1:3400/ready
+          echo "== localhost frontend health"; curl -sS -m 10 -w '\n%{http_code}\n' http://127.0.0.1:3401/health
+          echo "== localhost ask semantic-hr"; curl -sS -m 60 -w '\n%{http_code} %{time_total}s\n' -X POST -H 'content-type: application/json' -H 'x-departments: all-staff,hr' -d '{"query":"how much time off can I take each year"}' http://127.0.0.1:3400/projects/semantic-hr/ask | head -c 3000; echo
+          echo "== api logs after ask (tail 30)"; docker logs --tail 30 enterprise-rag-suite-api 2>&1
+          EOS

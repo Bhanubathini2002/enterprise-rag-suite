@@ -1,23 +1,62 @@
 name: cd-vps
-# Gated: runs only when repo variable VPS_DEPLOY_ENABLED == 'true'
-# (set after the deploy public key is installed on the VPS; docs/RUNBOOK.md).
+# Fast pipeline: images are built in GitHub Actions (layer cache) and pushed
+# to GHCR tagged by commit SHA; the VPS only pulls + restarts. Building the
+# Next.js frontend on the 2-CPU VPS took >20 min (run 52102052890, cancelled);
+# pull-only deploys take ~1-2 min. Rollback = previous image tags, recorded
+# on the VPS by deploy/deploy.sh before switching.
+# Gated: runs only when repo variable VPS_DEPLOY_ENABLED == 'true'.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "Dockerfile", "docker-compose.demo.yml", "deploy/**", ".github/workflows/cd.yml"]
+    paths:
+      - "src/**"
+      - "frontend/**"
+      - "configs/**"
+      - "Dockerfile"
+      - "docker-compose.demo.yml"
+      - "deploy/**"
+      - ".github/workflows/cd.yml"
 permissions:
   contents: read
+  packages: write
 concurrency:
   group: cd-vps
   cancel-in-progress: false
+env:
+  API_IMAGE: ghcr.io/bhanubathini2002/enterprise-rag-suite-api:${{ github.sha }}
+  FRONTEND_IMAGE: ghcr.io/bhanubathini2002/enterprise-rag-suite-frontend:${{ github.sha }}
 jobs:
   deploy:
     if: ${{ vars.VPS_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build + push api image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.API_IMAGE }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Build + push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: ${{ env.FRONTEND_IMAGE }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
       - name: Configure SSH (pinned VPS host key)
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
@@ -28,7 +67,7 @@ jobs:
           # Pinned 2026-12-27; fingerprint SHA256:Prcd9WAY2+g/2GQEE5Dq4HEqF2ImqD8r4iVYwKeJUhQ (verified before embedding)
           echo '187.4.213.4 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtNJe41dBEqNMd268vxu6SSE1DrNtPlo/bCT/N7gw3B' > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
-      - name: Rsync to /opt/enterprise-rag-suite (preserve server .env)
+      - name: Rsync to /opt/enterprise-rag-suite (preserve server .env + deploy state)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -37,16 +76,23 @@ jobs:
           $SSH "$VPS_USER@$VPS_HOST" 'mkdir -p /opt/enterprise-rag-suite'
           rsync -az --delete \
             --exclude .git --exclude .venv --exclude .env \
+            --exclude .deploy-current.env --exclude .deploy-prev.env \
             --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
             -e "$SSH" ./ "$VPS_USER@$VPS_HOST:/opt/enterprise-rag-suite/"
-      - name: Deploy demo + health gate + Caddy (on server)
+      - name: Pull + restart on VPS (short-lived GHCR token via stdin, logout after)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
         run: |
-          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+          # Token travels on stdin only (never argv/logs); deploy.sh logs in,
+          # pulls the SHA-tagged images, logs out, health-gates, rolls back
+          # to the previous tags on failure. Token dies with this job.
+          printf '%s\n' "$GHCR_TOKEN" | ssh -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" \
-            'bash /opt/enterprise-rag-suite/deploy/deploy.sh'
+            "GHCR_TOKEN_STDIN=1 GHCR_USER='$GHCR_USER' API_IMAGE='$API_IMAGE' FRONTEND_IMAGE='$FRONTEND_IMAGE' DEPLOY_SHA='${{ github.sha }}' bash /opt/enterprise-rag-suite/deploy/deploy.sh"
       - name: Verify public URL
         run: |
           for i in $(seq 1 18); do
