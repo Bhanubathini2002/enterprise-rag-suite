@@ -1,6 +1,6 @@
 # Installed idempotently by deploy/deploy.sh (validate + backup + rollback).
 rag.187-4-213-4.sslip.io {
-    reverse_proxy 127.0.0.1:3400
+    reverse_proxy 127.0.0.1:3401
     header {
         X-Content-Type-Options nosniff
         X-Frame-Options DENY

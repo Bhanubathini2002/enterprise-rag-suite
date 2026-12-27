@@ -1,94 +1,297 @@
-"""Demo landing page: all 10 projects, why-this-technique, live try-it.
-Neutral, professional, no external assets (works offline / in a Space)."""
+"""Product UI: landing tracks + one chatbot page per project.
+
+Neutral, professional, no external assets (CSP-compatible, works offline).
+All dynamic text is rendered with textContent/createElement in the browser
+and html.escape on the server — model/dataset text is never injected as HTML.
+
+Dataset badge: read from a structured dataset registry when present
+(`docs/datasets.json` or `ragsuite.datasets_registry.DATASETS`, shape:
+{project_id: {name, license, url, count}} — landed by the real-datasets PR);
+until then it honestly falls back to "synthetic seed".
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from functools import lru_cache
+from pathlib import Path
+
+PROJECT_INFO = [
+    {
+        "id": "semantic-hr",
+        "technique": "Semantic RAG",
+        "use_case": "HR policy & benefits assistant",
+        "why": "Employees paraphrase; meaning must beat exact terms. Department ACLs hide compensation bands from non-HR.",
+        "questions": [
+            "how much time off can I take each year",
+            "what happens if I am sick for a week",
+            "does the company help pay for health insurance and retirement",
+        ],
+    },
+    {
+        "id": "hybrid-legal",
+        "technique": "Hybrid RAG",
+        "use_case": "Legal contract & compliance clause search",
+        "why": "Clause numbers and defined terms are exact-match problems; meaning alone misses them. BM25 + vector + RRF + rerank.",
+        "questions": [
+            "Clause 9.4.2 indemnification cap",
+            "what are the confidentiality obligations",
+            "when can either party terminate the agreement",
+        ],
+    },
+    {
+        "id": "graph-aml",
+        "technique": "Graph RAG",
+        "use_case": "AML / fraud investigation",
+        "why": "Fraud is a network, not a document. Multi-hop traversal returns path evidence an analyst can audit.",
+        "questions": [
+            "investigate Alice for fraud links",
+            "who shares a device with Alice",
+            "trace Carol to merchants she paid",
+        ],
+    },
+    {
+        "id": "hierarchical-filings",
+        "technique": "Hierarchical RAG",
+        "use_case": "10-K / regulatory filing & manual Q&A",
+        "why": "Huge structured documents need section-level routing before chunk search, then parent-context expansion.",
+        "questions": [
+            "how much did revenue grow and what is gross margin",
+            "what are the main risk factors",
+            "what did management say about liquidity",
+        ],
+    },
+    {
+        "id": "multimodal-claims",
+        "technique": "Multimodal RAG",
+        "use_case": "Insurance claims evidence",
+        "why": "Evidence is photos, tables and diagrams, not just text. Citations carry page and region.",
+        "questions": [
+            "what damage does the kitchen photo show",
+            "what is the total claimed amount in the table",
+            "where is the water damage located in the diagram",
+        ],
+    },
+    {
+        "id": "agentic-servicedesk",
+        "technique": "Agentic RAG",
+        "use_case": "IT service desk / incident resolution",
+        "why": "Resolution needs tools (ticket, CMDB, runbooks), a plan, verification, and escalation when unsure.",
+        "questions": [
+            "resolve INC-501 VPN login fails",
+            "my laptop will not boot, what should I do",
+            "check the status of INC-502",
+        ],
+    },
+    {
+        "id": "corrective-support",
+        "technique": "Corrective RAG (CRAG)",
+        "use_case": "Regulated customer support",
+        "why": "Regulated answers must grade their own retrieval, rewrite, fall back to approved sources, or abstain.",
+        "questions": [
+            "can I cancel my regulated credit agreement in the cooling-off period",
+            "how do I complain about a charge",
+            "what is the weather on Mars",
+        ],
+    },
+    {
+        "id": "selfrag-clinical",
+        "technique": "Self-RAG",
+        "use_case": "Pharma / clinical-protocol assistant",
+        "why": "High-stakes protocol answers need a reflection loop: retrieve-or-not, relevance/support/utility, cite-or-abstain.",
+        "questions": [
+            "what dose of study medication do participants receive",
+            "who is eligible to join the study",
+            "hello, how are you",
+        ],
+    },
+    {
+        "id": "adaptive-router",
+        "technique": "Adaptive RAG",
+        "use_case": "Global employee assistant router",
+        "why": "Not every question deserves an agent. Route by complexity under a cost-latency-quality policy, with rationale.",
+        "questions": [
+            "investigate and resolve INC-501 and compare with INC-502",
+            "how much annual leave do I get",
+            "resolve INC-501 VPN login fails",
+        ],
+    },
+    {
+        "id": "raft-underwriting",
+        "technique": "RAFT (advanced)",
+        "use_case": "Insurance underwriting domain adaptation",
+        "why": "Teach the model to ignore distractors and cite the oracle doc: RAFT dataset, LoRA config, eval vs base RAG.",
+        "questions": [
+            "smoker loading tobacco underwriting",
+            "how are pre-existing conditions handled",
+            "what loading applies to hazardous occupations",
+        ],
+    },
+]
 
 PROJECT_CARDS = [
-    (
-        "semantic-hr",
-        "Semantic RAG",
-        "HR policy & benefits assistant",
-        "Employees paraphrase; meaning must beat exact terms. Department ACLs hide compensation bands from non-HR.",
-        "how much time off can I take each year",
-    ),
-    (
-        "hybrid-legal",
-        "Hybrid RAG",
-        "Legal contract & compliance clause search",
-        "Clause numbers and defined terms are exact-match problems; meaning alone misses them. BM25 + vector + RRF + rerank.",
-        "Clause 9.4.2 indemnification cap",
-    ),
-    (
-        "graph-aml",
-        "Graph RAG",
-        "AML / fraud investigation",
-        "Fraud is a network, not a document. Multi-hop traversal returns path evidence an analyst can audit.",
-        "investigate Alice for fraud links",
-    ),
-    (
-        "hierarchical-filings",
-        "Hierarchical RAG",
-        "10-K / regulatory filing & manual Q&A",
-        "Huge structured documents need section-level routing before chunk search, then parent-context expansion.",
-        "how much did revenue grow and what is gross margin",
-    ),
-    (
-        "multimodal-claims",
-        "Multimodal RAG",
-        "Insurance claims evidence",
-        "Evidence is photos, tables and diagrams, not just text. Citations carry page and region.",
-        "what damage does the kitchen photo show",
-    ),
-    (
-        "agentic-servicedesk",
-        "Agentic RAG",
-        "IT service desk / incident resolution",
-        "Resolution needs tools (ticket, CMDB, runbooks), a plan, verification, and escalation when unsure.",
-        "resolve INC-501 VPN login fails",
-    ),
-    (
-        "corrective-support",
-        "Corrective RAG (CRAG)",
-        "Regulated customer support",
-        "Regulated answers must grade their own retrieval, rewrite, fall back to approved sources, or abstain.",
-        "can I cancel my regulated credit agreement in the cooling-off period",
-    ),
-    (
-        "selfrag-clinical",
-        "Self-RAG",
-        "Pharma / clinical-protocol assistant",
-        "High-stakes protocol answers need a reflection loop: retrieve-or-not, relevance/support/utility, cite-or-abstain.",
-        "what dose of study medication do participants receive",
-    ),
-    (
-        "adaptive-router",
-        "Adaptive RAG",
-        "Global employee assistant router",
-        "Not every question deserves an agent. Route by complexity under a cost-latency-quality policy, with rationale.",
-        "investigate and resolve INC-501 and compare with INC-502",
-    ),
-    (
-        "raft-underwriting",
-        "RAFT (advanced)",
-        "Insurance underwriting domain adaptation",
-        "Teach the model to ignore distractors and cite the oracle doc: RAFT dataset, LoRA config, eval vs base RAG.",
-        "smoker loading tobacco underwriting",
-    ),
+    (p["id"], p["technique"], p["use_case"], p["why"], p["questions"][0]) for p in PROJECT_INFO
 ]
+INFO_BY_ID = {p["id"]: p for p in PROJECT_INFO}
+
+_SYNTHETIC = {
+    "name": "Synthetic seed data",
+    "license": "MIT (this repo)",
+    "url": "",
+    "count": None,
+    "kind": "synthetic",
+}
+
+
+@lru_cache(maxsize=1)
+def _dataset_registry() -> dict:
+    """Structured registry from the real-datasets PR, if it has landed."""
+    try:
+        from . import datasets_registry  # type: ignore
+
+        data = getattr(datasets_registry, "DATASETS", None)
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+    root = Path(__file__).resolve().parents[2]
+    for candidate in (
+        root / "configs" / "datasets.json",
+        root / "docs" / "datasets.json",
+        root / "datasets.json",
+    ):
+        try:
+            if candidate.is_file():
+                data = json.loads(candidate.read_text())
+                if isinstance(data, dict):
+                    # Merged registry shape: {"projects": {id: {...}}, ...}
+                    projects = data.get("projects")
+                    return projects if isinstance(projects, dict) else data
+        except Exception:
+            continue
+    return {}
+
+
+def dataset_info(project_id: str) -> dict:
+    """Badge data from configs/datasets.json. Real-data mode is opt-in and
+    synthetic seed remains the serving default, so the badge must not imply
+    the chatbot is already answering from the public dataset, nor that
+    NC/GPL sources carry commercial clearance."""
+    entry = _dataset_registry().get(project_id)
+    if isinstance(entry, dict) and (entry.get("dataset_name") or entry.get("name")):
+        return {
+            "name": str(entry.get("dataset_name") or entry["name"]),
+            "license": str(entry.get("license", "")),
+            "url": str(entry.get("source_url") or entry.get("url", "")),
+            "count": entry.get("fetched_records", entry.get("count")),
+            "chunks": entry.get("fetched_chunks"),
+            "commercial_use": str(entry.get("commercial_use", "")),
+            "login_required": bool(entry.get("login_required", False)),
+            "attribution": str(entry.get("attribution", "")),
+            "kind": "public",
+            "mode": "real-data opt-in; synthetic seed serving by default",
+        }
+    return dict(_SYNTHETIC)
+
+
+def sample_questions(project_id: str) -> list[str]:
+    entry = _dataset_registry().get(project_id)
+    if isinstance(entry, dict):
+        qs = entry.get("sample_questions")
+        if isinstance(qs, list) and qs:
+            return [str(q) for q in qs][:3]
+    info = INFO_BY_ID.get(project_id)
+    return list(info["questions"]) if info else []
+
+
+def _badge(info: dict) -> str:
+    ds = dataset_info(info["id"])
+    label = f"Dataset: {ds['name']}"
+    if ds.get("license"):
+        label += f" · {ds['license']}"
+    if ds.get("count"):
+        label += f" · {ds['count']} records"
+    if ds.get("url"):
+        return (
+            f'<a class="badge" href="{html.escape(ds["url"], quote=True)}" '
+            f'rel="noopener noreferrer">{html.escape(label)}</a>'
+        )
+    return f'<span class="badge">{html.escape(label)}</span>'
+
+
+_CSS = """
+ :root{color-scheme:light}
+ *{box-sizing:border-box}
+ body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#1a1d21;background:#f7f8f9}
+ header{background:#fff;border-bottom:1px solid #e2e5e8;padding:28px 24px}
+ main{max-width:960px;margin:0 auto;padding:24px}
+ h1{margin:0 0 8px;font-size:28px} .sub{color:#555;max-width:760px;line-height:1.5}
+ .banner{background:#fff8e6;border:1px solid #e6cf8a;border-radius:8px;padding:12px 16px}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+ .card{background:#fff;border:1px solid #e2e5e8;border-radius:10px;padding:20px;display:flex;flex-direction:column;gap:8px}
+ .card h2{margin:0;font-size:19px} .card h2 a{color:inherit;text-decoration:none}
+ .card h2 a:hover{text-decoration:underline}
+ .use{color:#0b5cad;font-weight:600;margin:0}
+ .why{color:#444;line-height:1.5;margin:0;flex:1}
+ .badge{display:inline-block;background:#eef3f8;border:1px solid #cfdde9;color:#234;
+   border-radius:999px;padding:3px 10px;font-size:12px;text-decoration:none;width:fit-content}
+ .cta{display:inline-block;margin-top:6px;padding:10px 18px;border-radius:6px;background:#0b5cad;
+   color:#fff;font-weight:600;text-decoration:none;width:fit-content}
+ .cta:hover{background:#094a8a} a{color:#0b5cad}
+ .cta:focus-visible,a:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid #7ab3e0;outline-offset:2px}
+ footer{color:#666;font-size:13px;padding:24px;text-align:center;line-height:1.6}
+ /* chat */
+ .chat-wrap{max-width:820px;margin:0 auto;padding:20px 16px 32px}
+ .chat-head{background:#fff;border:1px solid #e2e5e8;border-radius:10px;padding:18px 20px;margin-bottom:14px}
+ .chat-head h1{font-size:22px} .back{font-size:14px;text-decoration:none}
+ .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+ .chip{border:1px solid #c9ced4;background:#fff;border-radius:999px;padding:7px 13px;
+   font-size:13px;cursor:pointer;color:#1a1d21}
+ .chip:hover{border-color:#0b5cad;color:#0b5cad}
+ #log{display:flex;flex-direction:column;gap:12px;min-height:200px}
+ .msg{max-width:88%;padding:12px 16px;border-radius:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+ .msg.user{align-self:flex-end;background:#0b5cad;color:#fff;border-bottom-right-radius:4px}
+ .msg.assistant{align-self:flex-start;background:#fff;border:1px solid #e2e5e8;border-bottom-left-radius:4px}
+ .msg.abstained{border-color:#e6cf8a;background:#fffdf4}
+ .meta{font-size:12px;color:#666;margin-top:8px}
+ .abstain-tag{display:inline-block;background:#fff3d6;border:1px solid #e6cf8a;border-radius:4px;
+   padding:1px 7px;font-weight:600;color:#6b5510}
+ details{margin-top:10px;font-size:13px} summary{cursor:pointer;color:#0b5cad;font-weight:600}
+ .cite{border-left:3px solid #cfdde9;padding:6px 10px;margin:8px 0;color:#333}
+ .cite .where{color:#666;font-size:12px}
+ .trace{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#444;
+   white-space:pre-wrap;word-break:break-word}
+ .actions{margin-top:8px} .actions button{border:1px solid #c9ced4;background:#fff;border-radius:6px;
+   padding:4px 10px;font-size:12px;cursor:pointer}
+ .composer{display:flex;gap:8px;margin-top:16px;position:sticky;bottom:12px}
+ .composer textarea{flex:1;padding:11px 13px;border:1px solid #c9ced4;border-radius:8px;
+   font:inherit;font-size:15px;resize:vertical;min-height:46px;background:#fff}
+ .composer button{padding:11px 20px;border:0;border-radius:8px;background:#0b5cad;color:#fff;
+   font-weight:600;cursor:pointer} .composer button:disabled{opacity:.55;cursor:wait}
+ .toolbar{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
+ .toolbar button{border:1px solid #c9ced4;background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
+ .note{color:#666;font-size:12px}
+ @media (max-width:640px){.msg{max-width:96%} h1{font-size:23px} main{padding:16px}}
+"""
 
 
 def landing_html(demo_mode: bool) -> str:
     cards = "\n".join(
-        f"""<section class="card" id="{pid}">
-  <h2>{tech}</h2><p class="use">{use}</p><p>{why}</p>
-  <div class="try"><input id="q-{pid}" value="{example}" aria-label="Question for {tech}">
-  <button onclick="ask('{pid}')">Ask</button></div>
-  <pre id="a-{pid}" class="answer" hidden></pre>
+        f"""<section class="card" id="{p['id']}">
+  <h2><a href="/chat/{p['id']}">{html.escape(p['technique'])}</a></h2>
+  <p class="use">{html.escape(p['use_case'])}</p>
+  <p class="why">{html.escape(p['why'])}</p>
+  {_badge(p)}
+  <a class="cta" href="/chat/{p['id']}">Open chatbot</a>
 </section>"""
-        for pid, tech, use, why, example in PROJECT_CARDS
+        for p in PROJECT_INFO
     )
     banner = (
-        '<p class="banner"><strong>Demo mode.</strong> Synthetic seed data only, '
-        "deterministic local provider — no LLM or API keys. Connect your own "
-        "providers, pgvector and SSO for production (see the repo README).</p>"
+        '<p class="banner"><strong>Demo mode.</strong> Each chatbot below is backed by its '
+        "project dataset (badge on each card), with mandatory citations and abstention. "
+        "No LLM key is exposed to your browser; generation runs server-side when configured, "
+        "otherwise answers are extractive and cited.</p>"
         if demo_mode
         else ""
     )
@@ -96,43 +299,173 @@ def landing_html(demo_mode: bool) -> str:
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enterprise RAG Suite — 10 aligned projects, one platform</title>
-<style>
- body{{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:0;color:#1a1d21;background:#f7f8f9}}
- header{{background:#fff;border-bottom:1px solid #e2e5e8;padding:32px 24px}}
- main{{max-width:960px;margin:0 auto;padding:24px}}
- h1{{margin:0 0 8px;font-size:28px}} .sub{{color:#555;max-width:760px;line-height:1.5}}
- .banner{{background:#fff8e6;border:1px solid #e6cf8a;border-radius:8px;padding:12px 16px}}
- .card{{background:#fff;border:1px solid #e2e5e8;border-radius:10px;padding:20px;margin:16px 0}}
- .card h2{{margin:0;font-size:19px}} .use{{color:#0b5cad;font-weight:600;margin:4px 0 8px}}
- .try{{display:flex;gap:8px;margin-top:12px}} input{{flex:1;padding:9px 12px;border:1px solid #c9ced4;border-radius:6px;font-size:14px}}
- button{{padding:9px 18px;border:0;border-radius:6px;background:#0b5cad;color:#fff;font-weight:600;cursor:pointer}}
- .answer{{white-space:pre-wrap;background:#f2f4f6;border-radius:6px;padding:12px;font-size:13px;line-height:1.5}}
- footer{{color:#666;font-size:13px;padding:24px;text-align:center}}
- a{{color:#0b5cad}}
-</style></head><body>
+<style>{_CSS}</style></head><body>
 <header><main style="padding:0"><h1>Enterprise RAG Suite</h1>
 <p class="sub">10 production-grade RAG projects, each aligned to the enterprise use case
 where its technique is the right tool — sharing one platform with tenant isolation,
 ACLs, mandatory citations, abstention, evals and observability.
+Pick a track to open its chatbot.
 API docs: <a href="/docs">/docs</a> · Eval: <a href="/eval">/eval</a> · Health: <a href="/health">/health</a></p>
 {banner}</main></header>
-<main>{cards}</main>
-<footer>MIT licensed. Synthetic data only in this demo. RAFT model not trained (dataset + config + eval harness included); Self-RAG is an inference-time critic loop.</footer>
+<main><div class="grid">{cards}</div></main>
+<footer>MIT licensed. RAFT model not trained (dataset + config + eval harness included);
+Self-RAG is an inference-time critic loop. Chat history stays in your browser session only.</footer>
+</body></html>"""
+
+
+def chat_html(project_id: str, demo_mode: bool) -> str | None:
+    info = INFO_BY_ID.get(project_id)
+    if info is None:
+        return None
+    chips = "\n".join(
+        f'<button type="button" class="chip" data-q="{html.escape(q, quote=True)}">'
+        f"{html.escape(q)}</button>"
+        for q in info["questions"]
+    )
+    # JSON config embedded safely: project id is from a fixed allowlist.
+    config = json.dumps({"projectId": project_id, "demo": demo_mode})
+    return f"""<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(info['technique'])} chatbot — {html.escape(info['use_case'])}</title>
+<style>{_CSS}</style></head><body>
+<div class="chat-wrap">
+  <div class="chat-head">
+    <a class="back" href="/">&larr; All projects</a>
+    <h1>{html.escape(info['technique'])} — {html.escape(info['use_case'])}</h1>
+    <p class="sub">{html.escape(info['why'])}</p>
+    {_badge(info)}
+    <div class="chips" aria-label="Suggested questions">{chips}</div>
+  </div>
+  <div id="log" aria-live="polite" aria-label="Chat transcript"></div>
+  <form class="composer" id="composer">
+    <label class="note" for="q" style="position:absolute;left:-9999px">Your question</label>
+    <textarea id="q" rows="2" maxlength="2000" placeholder="Ask a question… (Enter to send, Shift+Enter for a new line)"></textarea>
+    <button type="submit" id="send">Send</button>
+  </form>
+  <div class="toolbar">
+    <span class="note">History is kept in this browser session only — nothing is stored on the server.</span>
+    <button type="button" id="clear">Clear chat</button>
+  </div>
+</div>
+<footer>Answers cite their sources or abstain. Dataset badge above names the backing data and license.</footer>
 <script>
-async function ask(pid){{
-  const q=document.getElementById('q-'+pid).value, out=document.getElementById('a-'+pid);
-  out.hidden=false; out.textContent='Asking…';
-  try{{
-    const r=await fetch('/projects/'+pid+'/ask',{{method:'POST',
-      headers:{{'content-type':'application/json','x-departments':'all-staff,hr'}},
-      body:JSON.stringify({{query:q}})}});
-    const d=await r.json();
-    if(!r.ok){{out.textContent='Error '+r.status+': '+JSON.stringify(d);return;}}
-    let t=d.answer+'\\n\\nAbstained: '+d.abstained+' · Confidence: '+d.confidence;
-    if(d.citations&&d.citations.length) t+='\\nCitations: '+d.citations.map(c=>
-      c.title+(c.page?' p.'+c.page:'')+(c.region?' ['+c.region+']':'')).join(' | ');
-    if(d.trace) t+='\\nTrace: '+JSON.stringify(d.trace).slice(0,600);
-    out.textContent=t;
-  }}catch(e){{out.textContent='Request failed: '+e;}}
+const CFG = {config};
+const log = document.getElementById('log');
+const input = document.getElementById('q');
+const sendBtn = document.getElementById('send');
+const storeKey = 'ragchat:' + CFG.projectId;
+let history = [];
+try {{ history = JSON.parse(sessionStorage.getItem(storeKey) || '[]'); }} catch (e) {{ history = []; }}
+
+function el(tag, cls, text) {{
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined) n.textContent = text;
+  return n;
 }}
+function save() {{ try {{ sessionStorage.setItem(storeKey, JSON.stringify(history.slice(-50))); }} catch (e) {{}} }}
+
+function renderAssistant(d) {{
+  const box = el('div', 'msg assistant' + (d.abstained ? ' abstained' : ''));
+  box.appendChild(el('div', '', d.answer || ''));
+  const meta = el('div', 'meta');
+  if (d.abstained) meta.appendChild(el('span', 'abstain-tag', 'Abstained — not enough evidence'));
+  const bits = [];
+  if (d.confidence !== undefined) bits.push('confidence ' + d.confidence);
+  if (d.trace && d.trace.generation) bits.push('generation: ' + d.trace.generation);
+  meta.appendChild(el('span', '', (d.abstained ? '  ' : '') + bits.join(' · ')));
+  box.appendChild(meta);
+  if (d.citations && d.citations.length) {{
+    const det = el('details');
+    det.appendChild(el('summary', '', 'Citations (' + d.citations.length + ')'));
+    d.citations.forEach(function (c, i) {{
+      const cite = el('div', 'cite');
+      cite.appendChild(el('div', '', '[' + (i + 1) + '] ' + (c.title || c.doc_id || 'source')));
+      const where = [c.section, c.page ? 'page ' + c.page : '', c.region || '', c.modality || '']
+        .filter(Boolean).join(' · ');
+      if (where) cite.appendChild(el('div', 'where', where));
+      if (c.snippet) cite.appendChild(el('div', '', c.snippet));
+      det.appendChild(cite);
+    }});
+    box.appendChild(det);
+  }}
+  if (d.trace && Object.keys(d.trace).length) {{
+    const det = el('details');
+    det.appendChild(el('summary', '', 'Technique trace'));
+    det.appendChild(el('div', 'trace', JSON.stringify(d.trace, null, 2)));
+    box.appendChild(det);
+  }}
+  const actions = el('div', 'actions');
+  const copy = el('button', '', 'Copy answer');
+  copy.type = 'button';
+  copy.addEventListener('click', function () {{
+    const done = function () {{ copy.textContent = 'Copied'; setTimeout(function(){{copy.textContent='Copy answer';}}, 1500); }};
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(d.answer || '').then(done, done);
+    }} else {{ done(); }}
+  }});
+  actions.appendChild(copy);
+  box.appendChild(actions);
+  log.appendChild(box);
+  box.scrollIntoView({{behavior: 'smooth', block: 'end'}});
+}}
+function renderUser(text) {{
+  const box = el('div', 'msg user', text);
+  log.appendChild(box);
+  box.scrollIntoView({{behavior: 'smooth', block: 'end'}});
+}}
+history.forEach(function (turn) {{
+  if (turn.role === 'user') renderUser(turn.text); else renderAssistant(turn.data);
+}});
+
+async function ask(question) {{
+  renderUser(question);
+  history.push({{role: 'user', text: question}}); save();
+  const typing = el('div', 'msg assistant', 'Thinking…');
+  log.appendChild(typing);
+  sendBtn.disabled = true;
+  try {{
+    const r = await fetch('/projects/' + CFG.projectId + '/ask', {{
+      method: 'POST',
+      headers: {{'content-type': 'application/json', 'x-departments': 'all-staff,hr'}},
+      body: JSON.stringify({{query: question}})
+    }});
+    const d = await r.json().catch(function () {{ return {{}}; }});
+    typing.remove();
+    if (!r.ok) {{
+      renderAssistant({{answer: 'Request failed (' + r.status + '): ' + (d.error || d.detail || 'try again shortly'),
+        abstained: false, citations: [], trace: {{}}}});
+      return;
+    }}
+    history.push({{role: 'assistant', data: d}}); save();
+    renderAssistant(d);
+  }} catch (e) {{
+    typing.remove();
+    renderAssistant({{answer: 'Network error — please try again.', abstained: false, citations: [], trace: {{}}}});
+  }} finally {{
+    sendBtn.disabled = false;
+    input.focus();
+  }}
+}}
+document.getElementById('composer').addEventListener('submit', function (ev) {{
+  ev.preventDefault();
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = '';
+  ask(q);
+}});
+input.addEventListener('keydown', function (ev) {{
+  if (ev.key === 'Enter' && !ev.shiftKey) {{
+    ev.preventDefault();
+    document.getElementById('composer').requestSubmit();
+  }}
+}});
+document.querySelectorAll('.chip').forEach(function (chip) {{
+  chip.addEventListener('click', function () {{ ask(chip.getAttribute('data-q')); }});
+}});
+document.getElementById('clear').addEventListener('click', function () {{
+  history = []; save(); log.replaceChildren(); input.focus();
+}});
+input.focus();
 </script></body></html>"""

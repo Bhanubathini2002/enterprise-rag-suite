@@ -82,3 +82,28 @@ HF returned `402 Payment Required` for new Docker Spaces on free cpu-basic
 - Demo down: `docker logs --tail 100 enterprise-rag-suite-api` on the VPS;
   check port 3400 holder and Caddy status; existing sites must stay up —
   never restart Caddy with an unvalidated config.
+
+## Chatbots + LLM generation (CopilotKit frontend, Grok proxy)
+
+- Topology: Caddy -> frontend container `127.0.0.1:3401` (Next standalone +
+  self-hosted CopilotKit runtime, 512m/0.5cpu) -> api container
+  `127.0.0.1:3400` / compose-internal `api:8000`. Landing `/`, chatbots
+  `/chat/{project_id}`, runtime `/api/copilotkit`, health `/health`
+  (frontend + api). CopilotKit is MIT/open-source; no Copilot Cloud.
+- LLM key: `deploy/deploy.sh` runs `deploy/llm_env.sh`, copying the Grok
+  proxy key from `/root/EasyCLIProxyAPI/client.env` into
+  `/opt/enterprise-rag-suite/.env` only if `LLM_API_KEY` is unset there.
+  Value is never printed, logged, committed, or put in GitHub secrets.
+  Defaults written if absent: `LLM_BASE_URL=https://grok.187-4-213-4.sslip.io/v1`,
+  `LLM_MODEL=grok-4.7`. Change model: edit `LLM_MODEL` in server `.env`,
+  then `docker compose -f docker-compose.demo.yml up -d api`.
+  Disable generation: blank `LLM_API_KEY` in server `.env`, recreate api.
+  No key found at deploy: warning in deploy log, app serves extractive
+  cited answers (check `trace.generation` in an ask response).
+- Abuse controls: `LLM_RATE_PER_MIN` (per real client IP via forwarded
+  header, trusted only inside compose), `LLM_DAILY_CAP`,
+  `LLM_QUERY_MAX_CHARS`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT_S` — see README.
+  Tune in server `.env`; recreate api to apply.
+- Frontend down, api up: `docker logs enterprise-rag-suite-frontend`;
+  Caddy upstream is 3401 (frontend). Rollback to api-only: point Caddy
+  back to 3400 (backup in /etc/caddy/Caddyfile.bak-rag-*) and reload.

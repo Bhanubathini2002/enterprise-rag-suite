@@ -1,4 +1,6 @@
-# VPS live-demo shape: single api container, synthetic data, no LLM keys.
+# VPS live-demo shape: single api container. LLM generation is optional:
+# set LLM_BASE_URL/LLM_API_KEY/LLM_MODEL in the server .env only (never in
+# this repo); empty values keep the deterministic extractive path.
 # Full enterprise shape (Postgres+pgvector/Redis) is docker-compose.prod.yml.
 services:
   api:
@@ -10,6 +12,18 @@ services:
     environment:
       DEMO_MODE: "1"
       PORT: "8000"
+      # Optional server-side LLM (from server .env; empty = extractive).
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-}"
+      LLM_DAILY_CAP: "${LLM_DAILY_CAP:-500}"
+      LLM_RATE_PER_MIN: "${LLM_RATE_PER_MIN:-10}"
+      LLM_QUERY_MAX_CHARS: "${LLM_QUERY_MAX_CHARS:-1000}"
+      LLM_MAX_TOKENS: "${LLM_MAX_TOKENS:-500}"
+      LLM_TIMEOUT_S: "${LLM_TIMEOUT_S:-20}"
+      # API only reachable via frontend/Caddy; trust its X-Forwarded-For
+      # so per-IP LLM/rate caps key on the real client, not the frontend.
+      TRUST_FORWARDED_FOR: "1"
     ports: ["127.0.0.1:3400:8000"]
     mem_limit: 512m
     cpus: 0.5
@@ -22,6 +36,34 @@ services:
       options: {max-size: "10m", max-file: "3"}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  frontend:
+    container_name: enterprise-rag-suite-frontend
+    image: enterprise-rag-suite:frontend
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      # CopilotKit runtime (in this container) -> FastAPI brain (api service).
+      RAG_API_URL: "http://api:8000"
+      COPILOTKIT_TELEMETRY_DISABLED: "true"
+      PORT: "3000"
+    ports: ["127.0.0.1:3401:3000"]
+    depends_on: [api]
+    mem_limit: 512m
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/health"]
       interval: 30s
       timeout: 10s
       retries: 5

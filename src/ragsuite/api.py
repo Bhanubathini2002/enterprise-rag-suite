@@ -17,7 +17,8 @@ from pydantic import BaseModel, Field
 from . import PROJECT_META, build_registry
 from .core import Metrics, Principal, Tracer, ingest, verify_jwt_hs256
 from .evalharness import run_golden_eval, run_retrieval_eval
-from .ui import landing_html
+from .generation import GroundedGenerator, LLMConfig
+from .ui import INFO_BY_ID, chat_html, dataset_info, landing_html, sample_questions
 
 log = logging.getLogger("ragsuite")
 logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"), format="%(message)s")
@@ -56,6 +57,8 @@ def create_app(
     jwt_secret: str | None = None,
     rate_limit: int = 60,
     demo_mode: bool | None = None,
+    llm_config: LLMConfig | None = None,
+    llm_transport=None,
 ) -> FastAPI:
     demo = demo_mode if demo_mode is not None else os.environ.get("DEMO_MODE", "") == "1"
     app = FastAPI(title="Enterprise RAG Suite", version="0.1.0")
@@ -64,6 +67,21 @@ def create_app(
     expected_key = api_key if api_key is not None else os.environ.get("API_KEY", "dev-local-key")
     secret = jwt_secret if jwt_secret is not None else os.environ.get("JWT_SECRET", "")
     app.state.registry, app.state.metrics = registry, metrics
+    generator = GroundedGenerator(
+        config=llm_config if llm_config is not None else LLMConfig.from_env(),
+        transport=llm_transport,
+    )
+    app.state.generator = generator
+    trust_forwarded = os.environ.get("TRUST_FORWARDED_FOR", "") == "1"
+
+    def client_ip(request: Request) -> str:
+        # Only trust X-Forwarded-For when explicitly enabled (API reachable
+        # solely via our frontend/Caddy on the same host/compose network).
+        if trust_forwarded:
+            fwd = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            if fwd:
+                return fwd
+        return request.client.host if request.client else "anon"
 
     @app.middleware("http")
     async def platform(request: Request, call_next):
@@ -71,15 +89,17 @@ def create_app(
         start = time.time()
         if int(request.headers.get("content-length") or 0) > 16384:
             return JSONResponse({"error": "request too large", "request_id": rid}, status_code=413)
+        # Chat pages are static shells (no data); the ask endpoint stays
+        # rate-limited in demo / authenticated otherwise.
         public = ("/health", "/ready", "/", "/docs", "/openapi.json", "/redoc")
+        is_public = request.url.path in public or request.url.path.startswith("/chat/")
         if demo and request.url.path in ("/metrics",) or demo and request.url.path.endswith("/ingest"):
             return JSONResponse({"error": "disabled in demo mode", "request_id": rid}, status_code=403)
-        if demo and request.url.path not in public:
-            client = request.client.host if request.client else "anon"
-            if not limiter.allow("demo:" + client):
+        if demo and not is_public:
+            if not limiter.allow("demo:" + client_ip(request)):
                 metrics.inc("rate_limited_total")
                 return JSONResponse({"error": "rate limited", "request_id": rid}, status_code=429)
-        elif request.url.path not in public:
+        elif not is_public:
             auth = request.headers.get("authorization", "")
             claims = verify_jwt_hs256(auth[7:], secret) if secret and auth.startswith("Bearer ") else None
             if claims:
@@ -146,9 +166,41 @@ def create_app(
     def metrics_ep():
         return metrics.prometheus()
 
+    @app.get("/chat/{project_id}", response_class=HTMLResponse)
+    def chat_page(project_id: str):
+        page = chat_html(project_id, demo)
+        if page is None:
+            raise HTTPException(404, f"unknown project {project_id}")
+        return page
+
     @app.get("/projects")
     def projects():
-        return [{"id": i, "technique": t, "use_case": u} for i, t, u in PROJECT_META]
+        return [
+            {
+                "id": i,
+                "technique": t,
+                "use_case": u,
+                "chat_url": f"/chat/{i}",
+                "dataset": dataset_info(i),
+            }
+            for i, t, u in PROJECT_META
+        ]
+
+    @app.get("/projects/{project_id}")
+    def project_meta(project_id: str):
+        info = INFO_BY_ID.get(project_id)
+        if info is None or project_id not in registry:
+            raise HTTPException(404, f"unknown project {project_id}")
+        return {
+            "id": project_id,
+            "technique": info["technique"],
+            "use_case": info["use_case"],
+            "why": info["why"],
+            "chat_url": f"/chat/{project_id}",
+            "suggested_questions": sample_questions(project_id),
+            "dataset": dataset_info(project_id),
+            "llm_generation": generator.enabled,
+        }
 
     @app.post("/projects/{project_id}/ask")
     def ask(project_id: str, body: AskRequest, request: Request):
@@ -161,7 +213,9 @@ def create_app(
             ans = project.ask(body.query, p, filters=body.filters)
         else:
             ans = project.ask(body.query, p)
+        ans = generator.generate(ans, client=client_ip(request))
         metrics.inc("asks_total", project=project_id, abstained=str(ans.abstained).lower())
+        metrics.inc("generation_total", path=str(ans.trace.get("generation", "extractive")))
         return ans.to_dict()
 
     @app.post("/projects/semantic-hr/ingest")
