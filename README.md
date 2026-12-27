@@ -114,6 +114,24 @@ tenant/departments via JWT claims or `x-tenant-id` / `x-departments` headers.
   production shape, **not run** in offline tests), `.env.example` (no secrets),
   GitHub Actions CI, `Makefile`, `pyproject.toml`.
 
+## Real public datasets (opt-in)
+
+Synthetic seed data is the offline default. Real, license-verified public
+sources per project — OPM federal HR policy/benefits (public domain) for
+semantic-hr, CUAD contracts, SEC EDGAR + FinanceBench, ChartQA, support
+tickets, MultiWOZ, PubMedQA, plus Kaggle-login-gated Elliptic/IBM AML graph
+loaders — are documented in [docs/DATASETS.md](docs/DATASETS.md), with a
+machine-readable UI registry (dataset, license, counts, sample questions) in
+`configs/datasets.json`. Nothing is bundled in git; fetch caches outside the
+repo. Several sources are non-commercial (FinanceBench, support tickets,
+Elliptic) — read the license table before any commercial use.
+
+```bash
+python scripts/fetch_datasets.py list
+python scripts/fetch_datasets.py fetch opm-hr cuad pubmedqa multiwoz
+python scripts/eval_datasets.py
+```
+
 ## Honest limitations
 
 - **RAFT: no model was trained** — no GPU/keys in this environment. What exists:
