@@ -2,7 +2,8 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install --no-cache-dir . && useradd -m app && chown -R app /app
+COPY configs ./configs
+RUN pip install --no-cache-dir . && useradd -m app && mkdir -p /data/datasets && chown -R app /app /data
 USER app
 EXPOSE 8000
 HEALTHCHECK CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"

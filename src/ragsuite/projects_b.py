@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 import re
 
-from .core import Answer, Principal, VectorStore, grounded_answer, tokenize
+from .core import Answer, Principal, VectorStore, grounded_answer, lexical_overlap, tokenize
 from .projects_a import C
 
 
@@ -202,9 +202,17 @@ class CorrectiveSupport:
             ]
         )
 
-    def grade(self, hits) -> str:
+    serving_source: str | None = None  # set by real-data serving install
+
+    def grade(self, hits, query: str = "") -> str:
         if not hits:
             return "Incorrect"
+        if self.serving_source and query:
+            # Hashing-embedder collisions can score off-topic queries high
+            # on a real corpus; require lexical evidence to grade Correct.
+            overlap = lexical_overlap(query, hits[0].chunk.title + " " + hits[0].chunk.text)
+            if overlap < 2:
+                return "Incorrect"
         top = hits[0].score
         return "Correct" if top >= self.CORRECT else "Ambiguous" if top >= self.AMBIGUOUS else "Incorrect"
 
@@ -225,7 +233,7 @@ class CorrectiveSupport:
     def ask(self, query: str, p: Principal) -> Answer:
         trace = {"attempts": []}
         hits = self.primary.search(query, p, k=3)
-        grade = self.grade(hits)
+        grade = self.grade(hits, query)
         trace["attempts"].append(
             {"source": "primary", "grade": grade, "top_score": round(hits[0].score, 3) if hits else 0}
         )
@@ -233,7 +241,7 @@ class CorrectiveSupport:
             return grounded_answer(self.name, query, hits, threshold=0.05, trace=trace)
         rewritten = self.rewrite(query)
         hits2 = self.primary.search(rewritten, p, k=3)
-        grade2 = self.grade(hits2)
+        grade2 = self.grade(hits2, rewritten)
         trace["attempts"].append(
             {
                 "source": "primary-rewritten",
@@ -245,7 +253,7 @@ class CorrectiveSupport:
         if grade2 == "Correct":
             return grounded_answer(self.name, query, hits2, threshold=0.05, trace=trace)
         fb = self.fallback.search(rewritten, p, k=3)
-        grade3 = self.grade(fb)
+        grade3 = self.grade(fb, rewritten)
         trace["attempts"].append(
             {"source": "approved-fallback", "grade": grade3, "top_score": round(fb[0].score, 3) if fb else 0}
         )
@@ -268,6 +276,8 @@ class CorrectiveSupport:
 
 # ---------------------------------------------------------- 8. Self-RAG
 class SelfRAGClinical:
+    serving_source: str | None = None  # set by real-data serving install
+
     """Pharma / clinical-protocol information assistant. Inference-time critic
     loop (retrieve-or-not, relevance / support / utility reflection, revise or
     abstain, cite-or-abstain). This is NOT a reflection-token fine-tune and
@@ -334,7 +344,7 @@ class SelfRAGClinical:
             return Answer(
                 self.name,
                 query,
-                "Hello — ask me about Protocol XYZ dosing, eligibility, or safety monitoring.",
+                ("Hello — ask a research question over the PubMedQA abstracts. ""Research QA only, not clinical advice." if self.serving_source else "Hello — ask me about Protocol XYZ dosing, eligibility, or safety monitoring."),
                 [],
                 False,
                 1.0,
@@ -351,13 +361,15 @@ class SelfRAGClinical:
                 ans.trace = trace
                 ans.confidence = round((scores["support"] + scores["relevance"]) / 2, 3)
                 return ans
-            q = query + " protocol XYZ"  # self-critique: broaden and retry once
+            q = query if self.serving_source else query + " protocol XYZ"  # broaden and retry once
         trace["abstained_reason"] = "reflection scores below bar after retry"
         return Answer(
             self.name,
             query,
-            "I can't support an answer to that from Protocol XYZ, so I'll abstain. "
-            "Please check with the clinical team.",
+            ("I can't support an answer to that from the PubMedQA abstracts, so I'll abstain. "
+             "Research QA only — not clinical advice." if self.serving_source else
+             "I can't support an answer to that from Protocol XYZ, so I'll abstain. "
+             "Please check with the clinical team."),
             [],
             True,
             0.1,

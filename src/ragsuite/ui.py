@@ -173,41 +173,73 @@ def _dataset_registry() -> dict:
     return {}
 
 
-def dataset_info(project_id: str) -> dict:
-    """Badge data from configs/datasets.json. Real-data mode is opt-in and
-    synthetic seed remains the serving default, so the badge must not imply
-    the chatbot is already answering from the public dataset, nor that
-    NC/GPL sources carry commercial clearance."""
+def dataset_info(project_id: str, serving: dict | None = None) -> dict:
+    """Badge data reflecting ACTUAL serving state (from ragsuite.serving),
+    never static registry text alone.
+
+    - state "real": answering from the named public dataset right now.
+    - state "loading"/"fallback": synthetic seed is serving; say so.
+    - synthetic-only projects (NC/GPL/NC-ND or derived): synthetic seed,
+      with the real dataset named only as local/eval-only, never implied
+      to be serving or commercially cleared.
+    """
+    from .serving import POLICIES
+
     entry = _dataset_registry().get(project_id)
-    if isinstance(entry, dict) and (entry.get("dataset_name") or entry.get("name")):
+    policy = POLICIES.get(project_id)
+    state = (serving or {}).get("state", "synthetic")
+    base = {
+        "name": "Synthetic seed data", "license": "MIT (this repo)", "url": "",
+        "count": None, "chunks": None, "commercial_use": "yes",
+        "login_required": False, "attribution": "", "kind": "synthetic",
+        "serving": state, "disclaimer": policy.disclaimer if policy else "",
+    }
+    if not (isinstance(entry, dict) and (entry.get("dataset_name") or entry.get("name"))):
+        base["mode"] = "answering from synthetic seed data"
+        return base
+    real = {
+        "name": str(entry.get("dataset_name") or entry["name"]),
+        "license": str(entry.get("license", "")),
+        "url": str(entry.get("source_url") or entry.get("url", "")),
+        "commercial_use": str(entry.get("commercial_use", "")),
+        "login_required": bool(entry.get("login_required", False)),
+        "attribution": str(entry.get("attribution", "")),
+    }
+    if state == "real":
         return {
-            "name": str(entry.get("dataset_name") or entry["name"]),
-            "license": str(entry.get("license", "")),
-            "url": str(entry.get("source_url") or entry.get("url", "")),
-            "count": entry.get("fetched_records", entry.get("count")),
-            "chunks": entry.get("fetched_chunks"),
-            "commercial_use": str(entry.get("commercial_use", "")),
-            "login_required": bool(entry.get("login_required", False)),
-            "attribution": str(entry.get("attribution", "")),
-            "kind": "public",
-            "mode": "real-data opt-in; synthetic seed serving by default",
+            **base, **real, "kind": "real",
+            "count": (serving or {}).get("records"),
+            "chunks": (serving or {}).get("chunks"),
+            "mode": f"answering from {real['name']}",
         }
-    return dict(_SYNTHETIC)
+    if policy is not None and policy.public:
+        why = "loading real dataset" if state == "loading" else "real-data load failed, synthetic fallback"
+        return {**base, "mode": f"answering from synthetic seed data ({why})",
+                "real_dataset": real["name"]}
+    return {
+        **base,
+        "mode": "answering from synthetic seed data "
+                f"(real dataset {real['name']} is local/eval-only under its license, not served)",
+        "real_dataset": real["name"],
+    }
 
 
-def sample_questions(project_id: str) -> list[str]:
-    entry = _dataset_registry().get(project_id)
-    if isinstance(entry, dict):
-        qs = entry.get("sample_questions")
-        if isinstance(qs, list) and qs:
-            return [str(q) for q in qs][:3]
+def sample_questions(project_id: str, serving: dict | None = None) -> list[str]:
+    """Real answerable questions only while actually serving real data;
+    synthetic seed questions otherwise (they must match the corpus)."""
+    from .serving import REAL_QUESTIONS
+
+    if (serving or {}).get("state") == "real" and project_id in REAL_QUESTIONS:
+        return list(REAL_QUESTIONS[project_id])
     info = INFO_BY_ID.get(project_id)
     return list(info["questions"]) if info else []
 
 
-def _badge(info: dict) -> str:
-    ds = dataset_info(info["id"])
-    label = f"Dataset: {ds['name']}"
+def _badge(info: dict, serving: dict | None = None) -> str:
+    ds = dataset_info(info["id"], serving)
+    label = ds.get("mode") or f"Dataset: {ds['name']}"
+    if ds.get("kind") == "real" and ds.get("attribution"):
+        label += f" · {ds['attribution']}"
     if ds.get("license"):
         label += f" · {ds['license']}"
     if ds.get("count"):
@@ -276,13 +308,13 @@ _CSS = """
 """
 
 
-def landing_html(demo_mode: bool) -> str:
+def landing_html(demo_mode: bool, serving: dict | None = None) -> str:
     cards = "\n".join(
         f"""<section class="card" id="{p['id']}">
   <h2><a href="/chat/{p['id']}">{html.escape(p['technique'])}</a></h2>
   <p class="use">{html.escape(p['use_case'])}</p>
   <p class="why">{html.escape(p['why'])}</p>
-  {_badge(p)}
+  {_badge(p, (serving or {}).get(p['id']))}
   <a class="cta" href="/chat/{p['id']}">Open chatbot</a>
 </section>"""
         for p in PROJECT_INFO
@@ -313,14 +345,14 @@ Self-RAG is an inference-time critic loop. Chat history stays in your browser se
 </body></html>"""
 
 
-def chat_html(project_id: str, demo_mode: bool) -> str | None:
+def chat_html(project_id: str, demo_mode: bool, serving: dict | None = None) -> str | None:
     info = INFO_BY_ID.get(project_id)
     if info is None:
         return None
     chips = "\n".join(
         f'<button type="button" class="chip" data-q="{html.escape(q, quote=True)}">'
         f"{html.escape(q)}</button>"
-        for q in info["questions"]
+        for q in sample_questions(project_id, serving)
     )
     # JSON config embedded safely: project id is from a fixed allowlist.
     config = json.dumps({"projectId": project_id, "demo": demo_mode})
@@ -334,7 +366,7 @@ def chat_html(project_id: str, demo_mode: bool) -> str | None:
     <a class="back" href="/">&larr; All projects</a>
     <h1>{html.escape(info['technique'])} — {html.escape(info['use_case'])}</h1>
     <p class="sub">{html.escape(info['why'])}</p>
-    {_badge(info)}
+    {_badge(info, serving)}
     <div class="chips" aria-label="Suggested questions">{chips}</div>
   </div>
   <div id="log" aria-live="polite" aria-label="Chat transcript"></div>

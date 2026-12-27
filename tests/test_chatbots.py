@@ -27,7 +27,7 @@ def test_chat_page_for_every_project():
         r = c.get(f"/chat/{pid}")
         assert r.status_code == 200, pid
         assert technique.split(" (")[0] in r.text
-        assert "Dataset:" in r.text  # dataset badge (registry or synthetic fallback)
+        assert "answering from" in r.text  # badge mirrors actual serving state
         assert "session" in r.text.lower()  # browser-only history note
         assert "Clear chat" in r.text
     assert c.get("/chat/nope").status_code == 404
@@ -48,18 +48,13 @@ def test_project_metadata_endpoint():
 
 
 def test_dataset_badge_fallback_is_honest():
-    # Registry landed (configs/datasets.json): badge names the real source,
-    # its license/commercial-use status, and that synthetic still serves.
+    # No serving state supplied = not serving real: badge must say synthetic
+    # seed is answering, never imply the public dataset is live.
     info = dataset_info("semantic-hr")
-    if info["kind"] == "synthetic":
-        assert "Synthetic" in info["name"]
-    else:
-        assert "OPM" in info["name"] and "public domain" in info["license"]
-        assert "synthetic seed serving by default" in info["mode"]
-    # NC source must never imply commercial clearance.
+    assert info["kind"] == "synthetic" and "synthetic seed" in info["mode"]
+    # NC source: synthetic serving, real dataset local/eval-only.
     fin = dataset_info("hierarchical-filings")
-    if fin["kind"] == "public":
-        assert fin["commercial_use"] == "no" and "NC" in fin["license"]
+    assert fin["kind"] == "synthetic" and "local/eval-only" in fin["mode"]
 
 
 def test_chat_ui_is_xss_safe_by_construction():

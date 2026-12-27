@@ -24,7 +24,13 @@ services:
       # API only reachable via frontend/Caddy; trust its X-Forwarded-For
       # so per-IP LLM/rate caps key on the real client, not the frontend.
       TRUST_FORWARDED_FOR: "1"
+      # Real-data serving (license-gated: OPM/CUAD/MultiWOZ/PubMedQA only;
+      # NC/GPL/NC-ND projects stay synthetic). Fetched into the persistent
+      # cache volume below, never committed; synthetic fallback on failure.
+      REAL_DATA_SERVING: "${REAL_DATA_SERVING:-1}"
+      RAGSUITE_DATA_DIR: "/data/datasets"
     ports: ["127.0.0.1:3400:8000"]
+    volumes: ["rag-datasets:/data/datasets"]
     mem_limit: 512m
     cpus: 0.5
     read_only: true
@@ -68,3 +74,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
+
+volumes:
+  rag-datasets:

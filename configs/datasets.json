@@ -1,6 +1,6 @@
 {
   "generated": "2026-12-27",
-  "note": "Counts are the fetched sample in local cache manifest, not full dataset size. Sample questions are answerable from loaded records (OPM/adaptive/graph questions written against loaded corpus/schema). Synthetic seed remains default until real-data mode is enabled per project.",
+  "note": "Counts are the fetched sample in local cache manifest, not full dataset size. Serving: OPM/CUAD/MultiWOZ/PubMedQA serve real data when REAL_DATA_SERVING=1 and load succeeds (badge reflects actual state); NC/GPL/NC-ND sources are local/eval-only and their projects serve synthetic seed. See docs/DATASETS.md serving matrix.",
   "projects": {
     "semantic-hr": {
       "dataset_id": "opm-hr",
@@ -154,7 +154,7 @@
       "sample_questions": [
         "Do mitochondria play a role in remodelling lace plant leaves during programmed cell death?",
         "Landolt C and snellen e acuity: differences in strabismus amblyopia?",
-        "Syncope during bathing in infants, a pediatric form of water-induced urticaria?"
+        "Is adjustment for reporting heterogeneity necessary in sleep disorders?"
       ],
       "also_available": []
     },
