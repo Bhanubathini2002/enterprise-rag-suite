@@ -29,8 +29,21 @@ gh run watch -R Bhanubathini2002/enterprise-rag-suite
 curl -sf https://rag.187-4-213-4.sslip.io/health
 ```
 
-After that, pushes to `main` touching `src/**`, `Dockerfile`,
-`docker-compose.demo.yml`, `deploy/**`, or the CD workflow auto-deploy.
+After that, pushes to `main` touching `src/**`, `frontend/**`, `configs/**`,
+`Dockerfile`, `docker-compose.demo.yml`, `deploy/**`, or the CD workflow
+auto-deploy.
+
+**Fast pipeline (2026-12-27):** images are built in GitHub Actions with
+layer cache and pushed to GHCR tagged by commit SHA
+(`enterprise-rag-suite-api:<sha>`, `enterprise-rag-suite-frontend:<sha>`);
+the VPS only pulls + restarts. The previous on-server build (Next.js on the
+2-CPU VPS) exceeded 20 min and run 52102052890 was cancelled with the old
+containers still serving. The short-lived `GITHUB_TOKEN` reaches the VPS on
+stdin, is used for `docker login ghcr.io`, and is logged out after the pull.
+Previous image tags are recorded in `.deploy-prev.env` before switching and
+restored automatically if the health gate fails; `.deploy-current.env`
+records what is live. Manual `deploy.sh` runs without `API_IMAGE` still
+build on-server as a fallback.
 
 ### What CD does
 1. SSH with the deploy key; VPS host key is **pinned** in the workflow
@@ -43,15 +56,16 @@ After that, pushes to `main` touching `src/**`, `Dockerfile`,
      else fail without touching anything.
    - Generates server `.env` once if absent (random `API_KEY`/`JWT_SECRET`,
      chmod 600, values never printed/committed).
-   - `docker compose -f docker-compose.demo.yml up -d --build` — **demo
-     shape**: single api container, `DEMO_MODE=1`, synthetic data, no LLM
-     keys, mem 512m / cpus 0.5, log rotation, tolerant healthcheck.
+   - Pulls the SHA-tagged GHCR images and
+     `docker compose -f docker-compose.demo.yml up -d --no-build` — **demo
+     shape**: api + CopilotKit frontend containers, `DEMO_MODE=1`,
+     mem 512m / cpus 0.5 each, log rotation, tolerant healthchecks.
      (`docker-compose.prod.yml` is the full enterprise shape with
      Postgres+pgvector/Redis for real deployments; the app does not use
      them yet, so the shared VPS does not run them.)
    - Health gate: retries `http://127.0.0.1:3400/health`; on failure dumps
      container log tail and exits nonzero.
-   - Caddy: installs `rag.187-4-213-4.sslip.io` → 127.0.0.1:3400
+   - Caddy: installs `rag.187-4-213-4.sslip.io` → 127.0.0.1:3401 (frontend)
      idempotently (import-dir if the layout uses one, else appends the
      block), backs up `/etc/caddy/Caddyfile` first, `caddy validate`
      before reload, restores the backup and fails if validate/reload
