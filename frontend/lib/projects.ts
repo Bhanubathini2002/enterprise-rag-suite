@@ -4,6 +4,8 @@ export interface ProjectInfo {
   id: string;
   technique: string;
   use_case: string;
+  problem: string;
+  how: string;
   why: string;
   questions: string[];
 }
@@ -12,7 +14,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "semantic-hr",
     "technique": "Semantic RAG",
     "use_case": "HR policy & benefits assistant",
-    "why": "Employees paraphrase; meaning must beat exact terms. Department ACLs hide compensation bands from non-HR.",
+    "problem": "Employees ask HR questions in their own words, and keyword search misses the right policy.",
+    "how": "Embeds policies and questions by meaning, retrieves the closest passages, answers with citations.",
+    "why": "Semantic search handles paraphrases; department ACLs keep compensation bands HR-only.",
     "questions": [
       "how much time off can I take each year",
       "what happens if I am sick for a week",
@@ -23,7 +27,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "hybrid-legal",
     "technique": "Hybrid RAG",
     "use_case": "Legal contract & compliance clause search",
-    "why": "Clause numbers and defined terms are exact-match problems; meaning alone misses them. BM25 + vector + RRF + rerank.",
+    "problem": "Lawyers need exact clauses (e.g. 9.4.2) and defined terms that meaning-only search ranks poorly.",
+    "how": "Combines BM25 keyword + vector search, merges with RRF, then reranks the top clauses.",
+    "why": "Hybrid retrieval gets both exact legal terms and intent \u2014 neither alone is reliable in contracts.",
     "questions": [
       "Clause 9.4.2 indemnification cap",
       "what are the confidentiality obligations",
@@ -34,7 +40,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "graph-aml",
     "technique": "Graph RAG",
     "use_case": "AML / fraud investigation",
-    "why": "Fraud is a network, not a document. Multi-hop traversal returns path evidence an analyst can audit.",
+    "problem": "Fraud hides in connections between accounts, devices and merchants, not in single documents.",
+    "how": "Builds an entity graph and traverses multi-hop links, returning the path as auditable evidence.",
+    "why": "Graph RAG surfaces fraud rings that document search cannot see.",
     "questions": [
       "investigate Alice for fraud links",
       "who shares a device with Alice",
@@ -45,7 +53,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "hierarchical-filings",
     "technique": "Hierarchical RAG",
     "use_case": "10-K / regulatory filing & manual Q&A",
-    "why": "Huge structured documents need section-level routing before chunk search, then parent-context expansion.",
+    "problem": "10-Ks and manuals are hundreds of pages; flat chunk search loses section context.",
+    "how": "Routes the question to the right document section first, then expands to parent context.",
+    "why": "Hierarchy keeps answers grounded in the correct part of huge structured filings.",
     "questions": [
       "how much did revenue grow and what is gross margin",
       "what are the main risk factors",
@@ -56,7 +66,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "multimodal-claims",
     "technique": "Multimodal RAG",
     "use_case": "Insurance claims evidence",
-    "why": "Evidence is photos, tables and diagrams, not just text. Citations carry page and region.",
+    "problem": "Claims evidence is photos, tables and diagrams \u2014 text-only RAG ignores most of it.",
+    "how": "Indexes text, tables and images together; citations point to page and region.",
+    "why": "Adjusters can verify exactly which photo or table cell an answer came from.",
     "questions": [
       "what damage does the kitchen photo show",
       "what is the total claimed amount in the table",
@@ -67,7 +79,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "agentic-servicedesk",
     "technique": "Agentic RAG",
     "use_case": "IT service desk / incident resolution",
-    "why": "Resolution needs tools (ticket, CMDB, runbooks), a plan, verification, and escalation when unsure.",
+    "problem": "Resolving an incident needs live ticket/CMDB data and runbooks, not just document lookup.",
+    "how": "A planner calls ticket, CMDB and runbook tools within a step budget, verifies, escalates if unsure.",
+    "why": "Agentic RAG completes multi-step resolution while keeping a human escalation path.",
     "questions": [
       "resolve INC-501 VPN login fails",
       "my laptop will not boot, what should I do",
@@ -78,7 +92,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "corrective-support",
     "technique": "Corrective RAG (CRAG)",
     "use_case": "Regulated customer support",
-    "why": "Regulated answers must grade their own retrieval, rewrite, fall back to approved sources, or abstain.",
+    "problem": "In regulated support, a wrong-but-confident answer is a compliance incident.",
+    "how": "Grades its own retrieval (correct/ambiguous/incorrect), rewrites, falls back to approved sources, or abstains.",
+    "why": "CRAG trades coverage for correctness \u2014 exactly what regulated answers require.",
     "questions": [
       "can I cancel my regulated credit agreement in the cooling-off period",
       "how do I complain about a charge",
@@ -89,7 +105,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "selfrag-clinical",
     "technique": "Self-RAG",
     "use_case": "Pharma / clinical-protocol assistant",
-    "why": "High-stakes protocol answers need a reflection loop: retrieve-or-not, relevance/support/utility, cite-or-abstain.",
+    "problem": "Clinical protocol answers must be right or not given at all.",
+    "how": "Reflection loop decides retrieve-or-not, then checks relevance, support and utility before answering.",
+    "why": "Self-critique with cite-or-abstain suits high-stakes, evidence-bound domains.",
     "questions": [
       "what dose of study medication do participants receive",
       "who is eligible to join the study",
@@ -100,7 +118,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "adaptive-router",
     "technique": "Adaptive RAG",
     "use_case": "Global employee assistant router",
-    "why": "Not every question deserves an agent. Route by complexity under a cost-latency-quality policy, with rationale.",
+    "problem": "Sending every employee question to a full agent is slow and expensive; simple ones need less.",
+    "how": "Classifies complexity and routes direct / single-retrieval / multi-hop under a cost-latency policy.",
+    "why": "Adaptive routing spends compute only where the question earns it, with rationale logged.",
     "questions": [
       "investigate and resolve INC-501 and compare with INC-502",
       "how much annual leave do I get",
@@ -111,7 +131,9 @@ export const PROJECTS: ProjectInfo[] = [
     "id": "raft-underwriting",
     "technique": "RAFT (advanced)",
     "use_case": "Insurance underwriting domain adaptation",
-    "why": "Teach the model to ignore distractors and cite the oracle doc: RAFT dataset, LoRA config, eval vs base RAG.",
+    "problem": "Generic models get distracted by irrelevant policy text and cite the wrong document.",
+    "how": "Builds oracle+distractor training sets with cited reasoning, LoRA config and eval vs base RAG.",
+    "why": "RAFT teaches domain models to ignore distractors \u2014 pipeline ready, training needs a GPU.",
     "questions": [
       "smoker loading tobacco underwriting",
       "how are pre-existing conditions handled",

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from ragsuite import PROJECT_META
 from ragsuite.api import create_app
 from ragsuite.generation import GroundedGenerator, LLMConfig
-from ragsuite.ui import chat_html, dataset_info, landing_html
+from ragsuite.ui import INFO_BY_ID, chat_html, dataset_info, landing_html
 
 IDS = [pid for pid, _, _ in PROJECT_META]
 
@@ -45,6 +45,25 @@ def test_project_metadata_endpoint():
     assert c.get("/projects/nope").status_code == 404
     listing = c.get("/projects").json()
     assert all(p["chat_url"] == f"/chat/{p['id']}" for p in listing)
+
+
+def test_recruiter_intro_on_every_project():
+    # Every project explains problem/how/why in one short line each, and the
+    # chat page shows them plus clickable starter questions.
+    home = landing_html(True)
+    assert "For recruiters / hiring managers" in home
+    assert "RAFT is a training pipeline, not a trained model" in home
+    for pid in IDS:
+        info = INFO_BY_ID[pid]
+        for field in ("problem", "how", "why"):
+            assert 20 < len(info[field]) < 220, (pid, field)
+        page = chat_html(pid, True)
+        for label in ("Problem", "How it works", "Why this technique", "Try asking:"):
+            assert label in page, (pid, label)
+        assert info["problem"] in page and info["how"] in page
+        assert 'class="chip"' in page  # clickable starters
+    body = demo_client().get("/projects/graph-aml").json()
+    assert body["problem"] and body["how"] and body["why"]
 
 
 def test_dataset_badge_fallback_is_honest():

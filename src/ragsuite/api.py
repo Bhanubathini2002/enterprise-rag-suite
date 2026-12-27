@@ -209,6 +209,8 @@ def create_app(
             "id": project_id,
             "technique": info["technique"],
             "use_case": info["use_case"],
+            "problem": info["problem"],
+            "how": info["how"],
             "why": info["why"],
             "chat_url": f"/chat/{project_id}",
             "suggested_questions": sample_questions(project_id, serving.states[project_id].to_dict()),

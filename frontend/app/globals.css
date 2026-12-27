@@ -27,4 +27,13 @@ footer{color:#666;font-size:13px;padding:24px;text-align:center;line-height:1.6}
 .where{color:#666;font-size:12px}
 .trace{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#444;white-space:pre-wrap;word-break:break-word}
 .note{color:#666;font-size:12px;margin-top:10px}
-@media (max-width:640px){.hero h1{font-size:23px}.wrap{padding:16px}.chat-box{height:62vh}}
+.recruiter{color:#333;background:#eef3f8;border:1px solid #cfdde9;border-radius:8px;padding:12px 16px;line-height:1.55;max-width:860px}
+.intro{display:grid;gap:8px;margin:10px 0 14px}
+.intro div{display:grid;grid-template-columns:150px 1fr;gap:10px}
+.intro dt{font-weight:700;color:#0b5cad}
+.intro dd{margin:0;color:#333;line-height:1.5}
+.starters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.starters-label{font-weight:600;color:#333;font-size:14px}
+.chip{border:1px solid #c9ced4;background:#fff;border-radius:999px;padding:7px 13px;font-size:13px;cursor:pointer;color:#1a1d21;text-align:left}
+.chip:hover{border-color:#0b5cad;color:#0b5cad}
+@media (max-width:640px){.hero h1{font-size:23px}.wrap{padding:16px}.chat-box{height:62vh}.intro div{grid-template-columns:1fr;gap:2px}}
