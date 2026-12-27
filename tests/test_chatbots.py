@@ -2,10 +2,9 @@
 
 from fastapi.testclient import TestClient
 
-from ragsuite import PROJECT_META
+from ragsuite import PROJECT_META, ui
 from ragsuite.api import create_app
 from ragsuite.generation import GroundedGenerator, LLMConfig
-from ragsuite import ui
 from ragsuite.ui import INFO_BY_ID, chat_html, dataset_info, landing_html
 
 IDS = [pid for pid, _, _ in PROJECT_META]
@@ -48,11 +47,12 @@ def test_project_metadata_endpoint():
     assert all(p["chat_url"] == f"/chat/{p['id']}" for p in listing)
 
 
-def test_recruiter_intro_on_every_project():
+def test_project_intro_on_every_project():
     # Every project explains problem/how/why in one short line each, and the
     # chat page shows them plus clickable starter questions.
     home = landing_html(True)
-    assert "For recruiters / hiring managers" in home
+    assert "About this suite" in home
+    assert "recruiters" not in home.lower()
     assert "RAFT is a training pipeline, not a trained model" in home
     for pid in IDS:
         info = INFO_BY_ID[pid]

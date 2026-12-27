@@ -332,7 +332,7 @@ _CSS = """
  .toolbar{display:flex;justify-content:space-between;align-items:center;margin-top:10px}
  .toolbar button{border:1px solid #c9ced4;background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer}
  .note{color:#666;font-size:12px}
- .recruiter{color:#333;background:#eef3f8;border:1px solid #cfdde9;border-radius:8px;padding:12px 16px;line-height:1.55;max-width:860px}
+ .about{color:#333;background:#eef3f8;border:1px solid #cfdde9;border-radius:8px;padding:12px 16px;line-height:1.55;max-width:860px}
  .intro{display:grid;gap:8px;margin:10px 0 14px}
  .intro div{display:grid;grid-template-columns:150px 1fr;gap:10px}
  .intro dt{font-weight:700;color:#0b5cad} .intro dd{margin:0;color:#333;line-height:1.5}
@@ -372,8 +372,7 @@ where its technique is the right tool — sharing one platform with tenant isola
 ACLs, mandatory citations, abstention, evals and observability.
 Pick a track to open its chatbot.
 API docs: <a href="/docs">/docs</a> · Eval: <a href="/eval">/eval</a> · Health: <a href="/health">/health</a></p>
-<p class="recruiter"><strong>For recruiters / hiring managers:</strong> this suite shows
-10 RAG techniques each matched to the enterprise problem it actually solves — with ACLs,
+<p class="about"><strong>About this suite:</strong> ten RAG techniques each matched to the enterprise problem it actually solves — with ACLs,
 mandatory citations, abstention instead of hallucination, evals, and a production deploy
 (CI/CD, health gates, rollback). Open any chatbot, click a starter question, and check the
 evidence. Honest limits: demo-scale data (each badge names its dataset and license; some
