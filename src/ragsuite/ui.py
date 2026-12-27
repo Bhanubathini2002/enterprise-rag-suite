@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -176,11 +177,18 @@ def _dataset_registry() -> dict:
     except Exception:
         pass
     root = Path(__file__).resolve().parents[2]
-    for candidate in (
-        root / "configs" / "datasets.json",
-        root / "docs" / "datasets.json",
-        root / "datasets.json",
-    ):
+    # In the Docker image the package is pip-installed into site-packages,
+    # so parents[2] is not the app root; configs/ lives at /app/configs
+    # (WORKDIR). Search cwd and /app too, plus an explicit env override.
+    env_path = os.environ.get("RAG_DATASETS_REGISTRY", "")
+    candidates = [Path(env_path)] if env_path else []
+    for base in (root, Path.cwd(), Path("/app")):
+        candidates += [
+            base / "configs" / "datasets.json",
+            base / "docs" / "datasets.json",
+            base / "datasets.json",
+        ]
+    for candidate in candidates:
         try:
             if candidate.is_file():
                 data = json.loads(candidate.read_text())

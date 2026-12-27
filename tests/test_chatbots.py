@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from ragsuite import PROJECT_META
 from ragsuite.api import create_app
 from ragsuite.generation import GroundedGenerator, LLMConfig
+from ragsuite import ui
 from ragsuite.ui import INFO_BY_ID, chat_html, dataset_info, landing_html
 
 IDS = [pid for pid, _, _ in PROJECT_META]
@@ -64,6 +65,21 @@ def test_recruiter_intro_on_every_project():
         assert 'class="chip"' in page  # clickable starters
     body = demo_client().get("/projects/graph-aml").json()
     assert body["problem"] and body["how"] and body["why"]
+
+
+def test_dataset_registry_found_via_env_override(tmp_path, monkeypatch):
+    # Docker image: package in site-packages, configs/ at /app/configs —
+    # registry lookup must not depend on the source-tree layout.
+    reg = tmp_path / "datasets.json"
+    reg.write_text('{"projects": {"semantic-hr": {"dataset_name": "OPM test",'
+                   ' "license": "public domain", "source_url": "https://example.org"}}}')
+    monkeypatch.setenv("RAG_DATASETS_REGISTRY", str(reg))
+    ui._dataset_registry.cache_clear()
+    try:
+        info = dataset_info("semantic-hr", {"state": "real", "records": 8, "chunks": 124})
+        assert info["kind"] == "real" and "OPM test" in info["mode"]
+    finally:
+        ui._dataset_registry.cache_clear()
 
 
 def test_dataset_badge_fallback_is_honest():
