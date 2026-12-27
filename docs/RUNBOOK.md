@@ -1,24 +1,80 @@
 # Runbook
 
-## Deploy (live demo — Hugging Face Spaces)
-Push to the Space repo; HF builds the Dockerfile (`DEMO_MODE=1`, port 7860).
-Verify: `curl https://<space-host>/health`, one ask per project, `/eval`.
+## Deploy (VPS live demo — prepared, gated, ONE manual step left)
 
-## Deploy (production VPS — ready, one manual step)
-Artifacts: `docker-compose.prod.yml`, `deploy/Caddyfile`, `.github/workflows/cd.yml`.
-**Manual step (not yet done):** install the CD deploy public key in the VPS
-`~/.ssh/authorized_keys` and set repo secrets `VPS_HOST`, `VPS_USER`,
-`VPS_SSH_KEY`, `API_KEY`, `POSTGRES_PASSWORD`. Until then CD is inert and no
-VPS deployment has happened — the live demo is the HF Space.
-Then: merge to `main` → CD builds, rsyncs, `docker compose -f docker-compose.prod.yml up -d`,
-health-checks `/health`.
+Everything is wired except installing the deploy public key on the VPS.
+Repo secrets already set (names only): `VPS_SSH_KEY` (dedicated ed25519 private
+key, exists only as a GitHub secret), `VPS_HOST`, `VPS_USER`. CD is gated on
+repo variable `VPS_DEPLOY_ENABLED == 'true'` — currently unset, so pushes do
+not deploy.
+
+**The one manual step** — run on the VPS as root (idempotent):
+
+```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh && grep -qxF 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIANyJj18EPW3lZrrbMRNcACdTAVy+lzb1LLSX4Y9z1 github-actions-deploy@enterprise-rag-suite' ~/.ssh/authorized_keys 2>/dev/null || echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIANyJj18EPW3lZrrbMRNcACdTAVy+lzb1LLSX4Y9z1 github-actions-deploy@enterprise-rag-suite' >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys
+```
+
+Deploy public key fingerprint: `SHA256:EbhnYlpGLWA/Dsyiui/4cMdQsLVRcEkpnGqOZTfqg0o`.
+
+**Then enable + dispatch (maintainer):**
+
+```bash
+gh variable set VPS_DEPLOY_ENABLED -R Bhanubathini2002/enterprise-rag-suite --body true
+gh workflow run cd-vps -R Bhanubathini2002/enterprise-rag-suite
+gh run watch -R Bhanubathini2002/enterprise-rag-suite
+curl -sf https://rag.187-4-213-4.sslip.io/health
+```
+
+After that, pushes to `main` touching `src/**`, `Dockerfile`,
+`docker-compose.demo.yml`, `deploy/**`, or the CD workflow auto-deploy.
+
+### What CD does
+1. SSH with the deploy key; VPS host key is **pinned** in the workflow
+   (fingerprint `SHA256:Prcd9WAY2+g/2GQEE5Dq4HEqF2ImqD8r4iVYwKeJUhQ`,
+   `StrictHostKeyChecking=yes` — no ssh-keyscan trust-on-first-use).
+2. rsync `--delete` to `/opt/enterprise-rag-suite`, excluding
+   `.git`/`.venv`/`.env` (server `.env` preserved).
+3. `deploy/deploy.sh` on the server:
+   - Port guard: 127.0.0.1:3400 must be free or already our container,
+     else fail without touching anything.
+   - Generates server `.env` once if absent (random `API_KEY`/`JWT_SECRET`,
+     chmod 600, values never printed/committed).
+   - `docker compose -f docker-compose.demo.yml up -d --build` — **demo
+     shape**: single api container, `DEMO_MODE=1`, synthetic data, no LLM
+     keys, mem 512m / cpus 0.5, log rotation, tolerant healthcheck.
+     (`docker-compose.prod.yml` is the full enterprise shape with
+     Postgres+pgvector/Redis for real deployments; the app does not use
+     them yet, so the shared VPS does not run them.)
+   - Health gate: retries `http://127.0.0.1:3400/health`; on failure dumps
+     container log tail and exits nonzero.
+   - Caddy: installs `rag.187-4-213-4.sslip.io` → 127.0.0.1:3400
+     idempotently (import-dir if the layout uses one, else appends the
+     block), backs up `/etc/caddy/Caddyfile` first, `caddy validate`
+     before reload, restores the backup and fails if validate/reload
+     fails. Unrecognized layout → API stays on localhost and the script
+     reports the manual Caddy step instead of guessing.
+4. Verifies `https://rag.187-4-213-4.sslip.io/health` from the runner.
+
+Verify after deploy: `/health`, landing `/`, `/docs`, one ask per project.
+
+## Deploy (Hugging Face Spaces — alternative, blocked 2026-12-27)
+HF returned `402 Payment Required` for new Docker Spaces on free cpu-basic
+(PRO required). `scripts/deploy_hf.sh` deploys in one command if that changes.
 
 ## Rollback
-HF Space: revert the Space commit. VPS: `docker compose -f docker-compose.prod.yml up -d`
-with the previous image tag (`IMAGE_TAG=<prev>`); DB migrations are additive-only.
+- Demo: `gh variable set VPS_DEPLOY_ENABLED ... --body false` stops CD.
+  On the VPS: `cd /opt/enterprise-rag-suite && docker compose -f docker-compose.demo.yml down`
+  removes the demo; Caddy site removal = restore the `Caddyfile.bak-rag-*`
+  backup (or delete the added import file), validate, reload.
+- Code rollback: revert the commit on `main`; CD redeploys the previous code.
+  Server `.env` is preserved across deploys and rollbacks.
+- Prod shape: previous image tag (`IMAGE_TAG=<prev>`); DB migrations additive-only.
 
 ## Incidents
 - Abstention spike: check `/eval`, grader distribution in traces, corpus freshness.
 - ACL complaint: reproduce with tenant/department headers; leakage = sev-1, disable project route.
 - Provider outage: local extractive path keeps cited answers; alert on provider error rate.
 - Rate-limit storm: raise per-tenant limits in config, check `rate_limited_total`.
+- Demo down: `docker logs --tail 100 enterprise-rag-suite-api` on the VPS;
+  check port 3400 holder and Caddy status; existing sites must stay up —
+  never restart Caddy with an unvalidated config.

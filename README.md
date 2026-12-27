@@ -55,9 +55,15 @@ Per-project architecture, data model, failure modes and SLOs: [docs/projects.md]
   (PRO subscription required), so no live URL is claimed. One command deploys it
   once available: `scripts/deploy_hf.sh`. Until then run the demo locally with
   `DEMO_MODE=1 make run` or `docker build -t ragsuite . && docker run -e DEMO_MODE=1 -p 8000:8000 ragsuite`.
-- **Production VPS:** CD artifacts ready (`docker-compose.prod.yml`, `deploy/Caddyfile`,
-  `.github/workflows/cd.yml`); activation needs one manual step — install the deploy
-  key + repo secrets (see `docs/RUNBOOK.md`). No VPS deployment has happened yet.
+- **VPS live demo (chosen host):** CD is fully prepared and gated off
+  (`vars.VPS_DEPLOY_ENABLED` unset). Repo secrets `VPS_SSH_KEY`/`VPS_HOST`/`VPS_USER`
+  are set; the workflow pins the VPS host key, rsyncs to `/opt/enterprise-rag-suite`,
+  and runs the demo shape (`docker-compose.demo.yml`: single api container,
+  `DEMO_MODE=1`, synthetic data, no LLM keys, 127.0.0.1:3400, 512m/0.5cpu limits)
+  behind Caddy at https://rag.187-4-213-4.sslip.io. Remaining: ONE manual step —
+  install the deploy public key on the VPS (exact command in `docs/RUNBOOK.md`),
+  then enable the variable and dispatch CD. No VPS deployment has happened yet.
+  `docker-compose.prod.yml` remains the full enterprise shape (Postgres+pgvector/Redis).
 
 ## Run it
 

@@ -1,0 +1,28 @@
+# VPS live-demo shape: single api container, synthetic data, no LLM keys.
+# Full enterprise shape (Postgres+pgvector/Redis) is docker-compose.prod.yml.
+services:
+  api:
+    container_name: enterprise-rag-suite-api
+    image: enterprise-rag-suite:demo
+    build: .
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      DEMO_MODE: "1"
+      PORT: "8000"
+    ports: ["127.0.0.1:3400:8000"]
+    mem_limit: 512m
+    cpus: 0.5
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s

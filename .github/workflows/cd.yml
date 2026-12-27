@@ -1,23 +1,56 @@
 name: cd-vps
-# Inert until VPS deploy key + secrets are installed (docs/RUNBOOK.md).
+# Gated: runs only when repo variable VPS_DEPLOY_ENABLED == 'true'
+# (set after the deploy public key is installed on the VPS; docs/RUNBOOK.md).
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["src/**", "Dockerfile", "docker-compose.prod.yml"]
+    paths: ["src/**", "Dockerfile", "docker-compose.demo.yml", "deploy/**", ".github/workflows/cd.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: cd-vps
+  cancel-in-progress: false
 jobs:
   deploy:
     if: ${{ vars.VPS_DEPLOY_ENABLED == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Deploy over SSH
+      - name: Configure SSH (pinned VPS host key)
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # Pinned 2026-12-27; fingerprint SHA256:Prcd9WAY2+g/2GQEE5Dq4HEqF2ImqD8r4iVYwKeJUhQ (verified before embedding)
+          echo '187.4.213.4 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBtNJe41dBEqNMd268vxu6SSE1DrNtPlo/bCT/N7gw3B' > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Rsync to /opt/enterprise-rag-suite (preserve server .env)
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
         run: |
-          mkdir -p ~/.ssh && printf '%s' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          rsync -az --exclude .venv --exclude .git ./ "$VPS_USER@$VPS_HOST:~/enterprise-rag-suite/"
-          ssh "$VPS_USER@$VPS_HOST" 'cd ~/enterprise-rag-suite && docker compose -f docker-compose.prod.yml up -d --build && curl -sf localhost:8000/health'
+          SSH="ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -i $HOME/.ssh/id_ed25519"
+          $SSH "$VPS_USER@$VPS_HOST" 'mkdir -p /opt/enterprise-rag-suite'
+          rsync -az --delete \
+            --exclude .git --exclude .venv --exclude .env \
+            --exclude __pycache__ --exclude .pytest_cache --exclude .ruff_cache \
+            -e "$SSH" ./ "$VPS_USER@$VPS_HOST:/opt/enterprise-rag-suite/"
+      - name: Deploy demo + health gate + Caddy (on server)
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -i "$HOME/.ssh/id_ed25519" "$VPS_USER@$VPS_HOST" \
+            'bash /opt/enterprise-rag-suite/deploy/deploy.sh'
+      - name: Verify public URL
+        run: |
+          for i in $(seq 1 18); do
+            curl -sf --max-time 10 https://rag.187-4-213-4.sslip.io/health && exit 0
+            sleep 10
+          done
+          echo "public health check failed" >&2; exit 1
