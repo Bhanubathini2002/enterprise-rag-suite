@@ -11,6 +11,9 @@ from ragsuite.datasets import (
     classify_complexity,
     derive_adaptive,
     derive_raft,
+    elliptic_adjacency,
+    elliptic_local_eval,
+    k_hop_neighborhood,
     load_chartqa,
     load_cuad,
     load_edgar_filing,
@@ -140,3 +143,24 @@ def test_derived_adaptive_and_raft_and_jsonl_roundtrip():
 
 def test_sources_for_project():
     assert {s.id for s in sources_for_project("graph-aml")} == {"elliptic", "ibm-aml"}
+
+
+def test_elliptic_local_eval_aggregate_only_synthetic():
+    # Invented tiny graph: illicit cluster a-b-c, licit d, unknown e, isolated f.
+    graph = {
+        "source": "elliptic",
+        "license": "CC BY-NC-ND 4.0",
+        "nodes": {"tx-alpha": "1", "tx-beta": "1", "tx-gamma": "1",
+                  "tx-delta": "2", "tx-epsilon": "unknown", "tx-zeta": "2"},
+        "edges": [("tx-alpha", "tx-beta"), ("tx-beta", "tx-gamma"),
+                  ("tx-gamma", "tx-delta"), ("tx-delta", "tx-epsilon")],
+    }
+    adj = elliptic_adjacency(graph["edges"])
+    assert k_hop_neighborhood(adj, "tx-alpha", 2) == {"tx-beta", "tx-gamma"}
+    r = elliptic_local_eval(graph)
+    assert r["local_only"] is True and r["nodes"] == 6 and r["edges"] == 4
+    assert r["label_distribution"] == {"illicit": 3, "licit": 2, "unknown": 1}
+    assert r["isolated_nodes"] == 1 and r["components"] == 2
+    assert r["illicit_recall_within_2hop_of_seeds"] == 1.0
+    # Aggregate-only: no node ids anywhere in the result.
+    assert not any(node in str(r) for node in graph["nodes"])

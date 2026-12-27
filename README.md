@@ -163,7 +163,10 @@ loaders — are documented in [docs/DATASETS.md](docs/DATASETS.md), with a
 machine-readable UI registry (dataset, license, counts, sample questions) in
 `configs/datasets.json`. Nothing is bundled in git; fetch caches outside the
 repo. Several sources are non-commercial (FinanceBench, support tickets,
-Elliptic) — read the license table before any commercial use.
+Elliptic) — read the license table before any commercial use. Elliptic
+(CC BY-NC-ND) was downloaded by the user into local cache only and evaluated
+in aggregate (`scripts/eval_elliptic_local.py`); it is never committed or
+served publicly.
 
 ```bash
 python scripts/fetch_datasets.py list

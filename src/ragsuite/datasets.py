@@ -18,6 +18,7 @@ import io
 import json
 import random
 import re
+from collections import Counter, deque
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -542,13 +543,19 @@ def load_edgar_filing(text: str, *, company: str, accession: str, form: str = "1
 
 
 # ------------------------------------------------------------------ graph
-def load_elliptic_local(classes_csv: str | Path, edgelist_csv: str | Path, limit: int = 5000) -> dict:
-    """Local files only (Kaggle login). Returns nodes/edges/labels, no features."""
+def load_elliptic_local(
+    classes_csv: str | Path, edgelist_csv: str | Path, limit: int | None = 5000
+) -> dict:
+    """Local files only (Kaggle login). Returns nodes/edges/labels, no features.
+
+    ``limit=None`` loads every labeled node (full local graph). The data is
+    CC BY-NC-ND 4.0: local/research use only, never commit or serve it.
+    """
     labels: dict[str, str] = {}
     with open(classes_csv, newline="") as f:
         for row in csv.DictReader(f):
             labels[str(row.get("txId"))] = str(row.get("class"))
-            if len(labels) >= limit:
+            if limit is not None and len(labels) >= limit:
                 break
     edges = []
     with open(edgelist_csv, newline="") as f:
@@ -557,6 +564,123 @@ def load_elliptic_local(classes_csv: str | Path, edgelist_csv: str | Path, limit
             if a in labels and b in labels:
                 edges.append((a, b))
     return {"source": "elliptic", "nodes": labels, "edges": edges, "license": REGISTRY["elliptic"].license}
+
+
+ELLIPTIC_LABELS = {"1": "illicit", "2": "licit", "unknown": "unknown"}
+
+
+def elliptic_adjacency(edges: list[tuple[str, str]]) -> dict[str, set[str]]:
+    """Undirected adjacency for investigation traversal (payment flow is
+    directed, but analyst expansion follows links both ways)."""
+    adj: dict[str, set[str]] = {}
+    for a, b in edges:
+        adj.setdefault(a, set()).add(b)
+        adj.setdefault(b, set()).add(a)
+    return adj
+
+
+def k_hop_neighborhood(adj: dict[str, set[str]], seed: str, hops: int = 2) -> set[str]:
+    """Nodes within ``hops`` undirected steps of ``seed`` (seed excluded)."""
+    seen, frontier = {seed}, {seed}
+    for _ in range(hops):
+        frontier = {n for node in frontier for n in adj.get(node, ())} - seen
+        seen |= frontier
+        if not frontier:
+            break
+    return seen - {seed}
+
+
+def elliptic_local_eval(graph: dict, max_seeds: int = 500) -> dict:
+    """Aggregate-only local eval of a loaded Elliptic graph.
+
+    Returns counts/metrics only — no node ids — so results can be reported
+    without publishing derivatives of the CC BY-NC-ND data. Metrics are
+    graph-homophily diagnostics (how strongly illicit nodes cluster), not a
+    trained classifier and not comparable to the synthetic golden eval.
+    """
+    labels: dict[str, str] = graph["nodes"]
+    edges: list[tuple[str, str]] = graph["edges"]
+    adj = elliptic_adjacency(edges)
+    dist = Counter(ELLIPTIC_LABELS.get(v, v) for v in labels.values())
+    endpoints = set(adj)
+    degrees = [len(adj.get(n, ())) for n in labels]
+
+    # Undirected connected components over labeled nodes.
+    unseen, components, largest = set(labels), 0, 0
+    while unseen:
+        components += 1
+        queue, size = deque([unseen.pop()]), 0
+        while queue:
+            node = queue.popleft()
+            size += 1
+            for nxt in adj.get(node, ()):
+                if nxt in unseen:
+                    unseen.discard(nxt)
+                    queue.append(nxt)
+        largest = max(largest, size)
+
+    illicit = sorted(n for n, v in labels.items() if v == "1")
+    seeds = illicit[:max_seeds]
+    hood1, hood2, precisions, reached = [], [], [], set()
+    for seed in seeds:
+        h1 = k_hop_neighborhood(adj, seed, 1)
+        h2 = k_hop_neighborhood(adj, seed, 2)
+        hood1.append(len(h1))
+        hood2.append(len(h2))
+        reached |= {n for n in h2 if labels.get(n) == "1"}
+        labeled = [n for n in h2 if labels.get(n) in ("1", "2")]
+        if labeled:
+            precisions.append(sum(labels[n] == "1" for n in labeled) / len(labeled))
+
+    # Ranking diagnostic: score labeled nodes by illicit-neighbor count.
+    scored = sorted(
+        ((sum(labels.get(n) == "1" for n in adj.get(node, ())), len(adj.get(node, ())), node)
+         for node, v in labels.items() if v in ("1", "2")),
+        key=lambda t: (-t[0], -t[1], t[2]),
+    )
+    total_illicit = max(1, len(illicit))
+    hits, ap_sum = 0, 0.0
+    for rank, (_, _, node) in enumerate(scored, 1):
+        if labels[node] == "1":
+            hits += 1
+            ap_sum += hits / rank
+
+    def mean(xs: list[float]) -> float:
+        return round(sum(xs) / len(xs), 4) if xs else 0.0
+
+    return {
+        "source": "elliptic",
+        "license": graph.get("license", REGISTRY["elliptic"].license),
+        "local_only": True,
+        "nodes": len(labels),
+        "edges": len(edges),
+        "unique_edge_endpoints": len(endpoints),
+        "isolated_nodes": sum(1 for d in degrees if d == 0),
+        "label_distribution": dict(sorted(dist.items())),
+        "mean_degree": mean([float(d) for d in degrees]),
+        "max_degree": max(degrees, default=0),
+        "components": components,
+        "largest_component": largest,
+        "illicit_seeds_evaluated": len(seeds),
+        "mean_1hop_neighborhood": mean([float(x) for x in hood1]),
+        "mean_2hop_neighborhood": mean([float(x) for x in hood2]),
+        "mean_2hop_labeled_illicit_precision": mean(precisions),
+        "illicit_reached_within_2hop_of_seeds": len(reached),
+        "illicit_recall_within_2hop_of_seeds": round(len(reached) / total_illicit, 4),
+        "illicit_neighbor_ranking": {
+            "average_precision": round(ap_sum / total_illicit, 4),
+            "precision@100": round(
+                sum(labels[n] == "1" for _, _, n in scored[:100]) / max(1, min(100, len(scored))), 4
+            ),
+            "precision@1000": round(
+                sum(labels[n] == "1" for _, _, n in scored[:1000]) / max(1, min(1000, len(scored))), 4
+            ),
+            "recall@1000": round(
+                sum(labels[n] == "1" for _, _, n in scored[:1000]) / total_illicit, 4
+            ),
+            "note": "in-sample homophily diagnostic, not a classifier",
+        },
+    }
 
 
 def load_ibm_aml_local(transactions_csv: str | Path, limit: int = 5000) -> dict:

@@ -51,15 +51,16 @@
       "login_required": true,
       "login_detail": "Kaggle account (free) + accept dataset terms; download elliptic_txs_{classes,edgelist,features}.csv locally",
       "commercial_use": "no",
-      "fetched_records": null,
+      "fetched_records": 203769,
       "fetched_chunks": null,
       "accessed": "2026-12-27",
       "sample_questions": [
-        "Which transactions are linked to this illicit transaction within two hops? (requires Kaggle download)"
+        "Which transactions are linked to this illicit transaction within two hops? (local-only Elliptic graph; not served publicly)"
       ],
       "also_available": [
         "ibm-aml"
-      ]
+      ],
+      "local_only": true
     },
     "hierarchical-filings": {
       "dataset_id": "financebench",
@@ -264,7 +265,10 @@
       "pii_risk": "low",
       "revision": "",
       "accessed": "2026-12-27",
-      "notes": "Loader-only. Never commit data or derivatives."
+      "notes": "Downloaded by user under own Kaggle account 2026-12-27; verified 203,769 nodes / 234,355 edges in local cache. CC BY-NC-ND: local/research only, never commit data/derivatives or serve publicly. Aggregate eval: scripts/eval_elliptic_local.py.",
+      "fetched_records": 203769,
+      "fetched_edges": 234355,
+      "local_only": true
     },
     "ibm-aml": {
       "id": "ibm-aml",
