@@ -47,6 +47,18 @@ flowchart TB
 
 Per-project architecture, data model, failure modes and SLOs: [docs/projects.md](docs/projects.md).
 
+## Live status
+
+- **GitHub (public, MIT):** https://github.com/Bhanubathini2002/enterprise-rag-suite — CI green.
+- **Live demo deploy:** attempted on Hugging Face Spaces (Docker) on 2026-12-27;
+  HF now returns `402 Payment Required` for new Docker Spaces on free cpu-basic
+  (PRO subscription required), so no live URL is claimed. One command deploys it
+  once available: `scripts/deploy_hf.sh`. Until then run the demo locally with
+  `DEMO_MODE=1 make run` or `docker build -t ragsuite . && docker run -e DEMO_MODE=1 -p 8000:8000 ragsuite`.
+- **Production VPS:** CD artifacts ready (`docker-compose.prod.yml`, `deploy/Caddyfile`,
+  `.github/workflows/cd.yml`); activation needs one manual step — install the deploy
+  key + repo secrets (see `docs/RUNBOOK.md`). No VPS deployment has happened yet.
+
 ## Run it
 
 ```bash
