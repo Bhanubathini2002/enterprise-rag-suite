@@ -153,25 +153,37 @@ tenant/departments via JWT claims or `x-tenant-id` / `x-departments` headers.
   production shape, **not run** in offline tests), `.env.example` (no secrets),
   GitHub Actions CI, `Makefile`, `pyproject.toml`.
 
-## Real public datasets (opt-in)
+## Real public datasets — serving matrix
 
-Synthetic seed data is the offline default. Real, license-verified public
-sources per project — OPM federal HR policy/benefits (public domain) for
-semantic-hr, CUAD contracts, SEC EDGAR + FinanceBench, ChartQA, support
-tickets, MultiWOZ, PubMedQA, plus Kaggle-login-gated Elliptic/IBM AML graph
-loaders — are documented in [docs/DATASETS.md](docs/DATASETS.md), with a
-machine-readable UI registry (dataset, license, counts, sample questions) in
-`configs/datasets.json`. Nothing is bundled in git; fetch caches outside the
-repo. Several sources are non-commercial (FinanceBench, support tickets,
-Elliptic) — read the license table before any commercial use. Elliptic
-(CC BY-NC-ND) was downloaded by the user into local cache only and evaluated
-in aggregate (`scripts/eval_elliptic_local.py`); it is never committed or
-served publicly.
+With `REAL_DATA_SERVING=1` (demo compose default), four chatbots answer from
+real, license-verified public data fetched at startup into a persistent
+cache volume (never committed to git), with synthetic-seed fallback per
+project if a fetch fails. Badges/sample questions/`trace.serving` reflect
+actual serving state. The other six stay on synthetic seed because their
+real sources are non-commercial/GPL/login-gated or derived — labeled
+honestly, never implied to be serving. Full provenance + licenses:
+[docs/DATASETS.md](docs/DATASETS.md); registry: `configs/datasets.json`.
+
+| Project | Answers from | License |
+|---|---|---|
+| semantic-hr | **U.S. OPM federal HR policy/benefits pages** | Public domain |
+| hybrid-legal | **CUAD v1 contracts** (sample, attribution shown) | CC BY 4.0 |
+| corrective-support | **MultiWOZ 2.2 dialogues** | Apache-2.0 |
+| selfrag-clinical | **PubMedQA abstracts** (research QA, not clinical advice) | MIT |
+| graph-aml, hierarchical-filings, multimodal-claims, agentic-servicedesk, adaptive-router, raft-underwriting | Synthetic seed (real sources NC/GPL/NC-ND/derived, local-eval only) | — |
+
+Elliptic (CC BY-NC-ND) was downloaded by the user into local cache only
+(203,769 nodes / 234,355 edges verified) and evaluated in aggregate
+(`scripts/eval_elliptic_local.py`, `docs/EVAL_REPORT.md`); it is never
+committed or served publicly. IBM AML and SEC EDGAR loaders are documented
+in [docs/DATASETS.md](docs/DATASETS.md) — read the license table before any
+commercial use of the non-commercial sources.
 
 ```bash
 python scripts/fetch_datasets.py list
 python scripts/fetch_datasets.py fetch opm-hr cuad pubmedqa multiwoz
 python scripts/eval_datasets.py
+REAL_DATA_SERVING=1 uvicorn ragsuite.api:app   # background load; see /ready
 ```
 
 ## Honest limitations

@@ -118,6 +118,15 @@ def tokenize(text: str) -> list[str]:
     return [t for t in TOKEN.findall(text.lower()) if t not in STOP]
 
 
+def lexical_overlap(query: str, text: str) -> int:
+    """Content-token overlap with naive singularisation (laws->law).
+
+    Evidence gate for real corpora where rank-based scores never approach
+    zero: an off-topic query sharing <2 content tokens must abstain."""
+    norm = lambda toks: {t[:-1] if len(t) > 3 and t.endswith("s") else t for t in toks}  # noqa: E731
+    return len(norm(tokenize(query)) & norm(tokenize(text)))
+
+
 def concept_tokens(text: str) -> list[str]:
     toks = tokenize(text)
     return toks + [SYNONYMS[t] for t in toks if t in SYNONYMS]
@@ -159,6 +168,11 @@ class Chunk:
             # Source text for the citations panel + LLM grounding. Already
             # PII-redacted at ingest; truncated to bound payload size.
             "snippet": self.text[:600],
+            # Real-data provenance when serving a public dataset (CC BY /
+            # public-domain attribution travels with every citation).
+            "source": self.metadata.get("source", ""),
+            "license": self.metadata.get("license", ""),
+            "attribution": self.metadata.get("attribution", ""),
         }
 
 

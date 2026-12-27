@@ -18,6 +18,7 @@ from . import PROJECT_META, build_registry
 from .core import Metrics, Principal, Tracer, ingest, verify_jwt_hs256
 from .evalharness import run_golden_eval, run_retrieval_eval
 from .generation import GroundedGenerator, LLMConfig
+from .serving import RealDataServing
 from .ui import INFO_BY_ID, chat_html, dataset_info, landing_html, sample_questions
 
 log = logging.getLogger("ragsuite")
@@ -59,6 +60,9 @@ def create_app(
     demo_mode: bool | None = None,
     llm_config: LLMConfig | None = None,
     llm_transport=None,
+    real_data_serving: bool | None = None,
+    serving_fetchers: dict | None = None,
+    serving_cache_dir=None,
 ) -> FastAPI:
     demo = demo_mode if demo_mode is not None else os.environ.get("DEMO_MODE", "") == "1"
     app = FastAPI(title="Enterprise RAG Suite", version="0.1.0")
@@ -72,6 +76,14 @@ def create_app(
         transport=llm_transport,
     )
     app.state.generator = generator
+    # Real-data serving: background fetch/load, synthetic seed until a
+    # project flips to real (see ragsuite.serving license gate).
+    serving = RealDataServing(
+        registry, cache_dir=serving_cache_dir,
+        enabled=real_data_serving, fetchers=serving_fetchers,
+    )
+    app.state.serving = serving
+    serving.start_background()
     trust_forwarded = os.environ.get("TRUST_FORWARDED_FOR", "") == "1"
 
     def client_ip(request: Request) -> str:
@@ -152,7 +164,7 @@ def create_app(
 
     @app.get("/", response_class=HTMLResponse)
     def landing():
-        return landing_html(demo)
+        return landing_html(demo, serving.summary())
 
     @app.get("/health")
     def health():
@@ -160,7 +172,9 @@ def create_app(
 
     @app.get("/ready")
     def ready():
-        return {"status": "ready", "projects": len(registry)}
+        # Ready = API serving (synthetic seed at minimum). Real-data load
+        # state is detail, never a blocker: health must not hang on fetch.
+        return {"status": "ready", "projects": len(registry), "serving": serving.summary()}
 
     @app.get("/metrics", response_class=PlainTextResponse)
     def metrics_ep():
@@ -168,7 +182,7 @@ def create_app(
 
     @app.get("/chat/{project_id}", response_class=HTMLResponse)
     def chat_page(project_id: str):
-        page = chat_html(project_id, demo)
+        page = chat_html(project_id, demo, serving.states[project_id].to_dict() if project_id in serving.states else None)
         if page is None:
             raise HTTPException(404, f"unknown project {project_id}")
         return page
@@ -181,7 +195,7 @@ def create_app(
                 "technique": t,
                 "use_case": u,
                 "chat_url": f"/chat/{i}",
-                "dataset": dataset_info(i),
+                "dataset": dataset_info(i, serving.states[i].to_dict()),
             }
             for i, t, u in PROJECT_META
         ]
@@ -197,8 +211,9 @@ def create_app(
             "use_case": info["use_case"],
             "why": info["why"],
             "chat_url": f"/chat/{project_id}",
-            "suggested_questions": sample_questions(project_id),
-            "dataset": dataset_info(project_id),
+            "suggested_questions": sample_questions(project_id, serving.states[project_id].to_dict()),
+            "dataset": dataset_info(project_id, serving.states[project_id].to_dict()),
+            "serving": serving.states[project_id].to_dict(),
             "llm_generation": generator.enabled,
         }
 
@@ -213,6 +228,7 @@ def create_app(
             ans = project.ask(body.query, p, filters=body.filters)
         else:
             ans = project.ask(body.query, p)
+        ans.trace["serving"] = serving.states[project_id].to_dict()
         ans = generator.generate(ans, client=client_ip(request))
         metrics.inc("asks_total", project=project_id, abstained=str(ans.abstained).lower())
         metrics.inc("generation_total", path=str(ans.trace.get("generation", "extractive")))

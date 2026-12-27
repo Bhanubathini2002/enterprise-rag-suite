@@ -13,6 +13,7 @@ from .core import (
     Principal,
     VectorStore,
     grounded_answer,
+    lexical_overlap,
     rrf,
 )
 
@@ -187,8 +188,23 @@ class HybridLegal:
         fused = rrf([vec, lex], k=10)
         return self.reranker.rerank(query, fused, k=k)
 
+    serving_source: str | None = None  # set by real-data serving install
+
     def ask(self, query: str, p: Principal, filters: dict | None = None) -> Answer:
         hits = self.search(query, p, k=3, filters=filters)
+        if self.serving_source and hits:
+            # Real corpus + hashing embedder: RRF scores are rank-based and
+            # never near zero, so gate on lexical evidence instead — an
+            # off-topic query must abstain, not cite a random contract.
+            overlap = lexical_overlap(query, hits[0].chunk.title + " " + hits[0].chunk.text)
+            if overlap < 2:
+                return Answer(
+                    self.name, query,
+                    "I can't find contract evidence for that in the CUAD sample, so I won't guess.",
+                    [], True, 0.1,
+                    {"retriever": "bm25+vector+rrf+rerank", "lexical_overlap": overlap,
+                     "abstained_reason": "insufficient lexical evidence in real corpus"},
+                )
         return grounded_answer(
             self.name,
             query,
@@ -298,6 +314,7 @@ class GraphAML:
                     "region": "",
                     "modality": "graph",
                     "snippet": desc,
+                    "source": "", "license": "", "attribution": "",
                 }
             )
         risk = "elevated: shared device with " + ", ".join(shared) if shared else "no shared-device signal"

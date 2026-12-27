@@ -21,15 +21,16 @@ export async function fetchDataset(projectId: string): Promise<DatasetInfo> {
 }
 
 export function datasetLabel(ds: DatasetInfo): string {
-  // Accurate license labeling: NC/GPL sources are never implied to carry
-  // commercial clearance, and real-data mode is opt-in (synthetic serving).
-  let label = `Dataset: ${ds.name}`;
-  if (ds.license) label += ` · ${ds.license}`;
-  if (ds.count) label += ` · ${ds.count} fetched records`;
-  if (ds.commercial_use && ds.commercial_use !== "yes") {
-    label += ` · commercial use: ${ds.commercial_use} — see license`;
+  // Badge mirrors actual API serving state: "answering from <real source>"
+  // only when that project really loaded it; synthetic seed otherwise.
+  // NC/GPL sources are never implied to carry commercial clearance.
+  let label = ds.mode || `Dataset: ${ds.name}`;
+  if (ds.kind === "real") {
+    if (ds.attribution) label += ` · ${ds.attribution}`;
+    if (ds.license) label += ` · ${ds.license}`;
+    if (ds.count) label += ` · ${ds.count} records / ${ds.chunks ?? "?"} chunks`;
+    if (ds.disclaimer) label += ` · ${ds.disclaimer}`;
   }
-  if (ds.mode) label += ` · ${ds.mode}`;
   return label;
 }
 

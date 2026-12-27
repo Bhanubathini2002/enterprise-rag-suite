@@ -4,8 +4,8 @@ Verified 2026-12-27 against publisher/Hugging Face cards and official pages.
 **No dataset rows are committed to git.** Fetch scripts cache outside the repo
 (`$RAGSUITE_DATA_DIR` or `~/.cache/enterprise-rag-suite/datasets`) and write a
 manifest with source, license, revision, access date, record count and SHA-256.
-The synthetic seed remains the default so the demo/tests run offline; real-data
-mode is opt-in. Machine-readable registry for the UI: `configs/datasets.json`
+Local/tests default to the synthetic seed (offline); the demo deployment
+enables real-data serving for the four public-license sources (matrix below). Machine-readable registry for the UI: `configs/datasets.json`
 (per-project dataset name, source URL, license, fetched record/chunk counts,
 sample questions answerable from the loaded records).
 
@@ -31,6 +31,32 @@ python scripts/eval_elliptic_local.py  # local-only Elliptic aggregate eval (NC-
 | selfrag-clinical | PubMedQA pqa_labeled (1,000 expert yes/no/maybe) | MIT dataset; abstracts retain publisher rights | No | Caution |
 | adaptive-router | Complexity tiers derived from the real queries above | Inherits source licenses; labels are heuristic, not human gold | No | Caution |
 | raft-underwriting | Oracle/distractor sets derived from CUAD / FinanceBench QA | CUAD-derived CC BY 4.0; FinanceBench-derived CC BY-NC 4.0 eval-only | No | Caution |
+
+## Serving matrix (what actually answers)
+
+`REAL_DATA_SERVING=1` (demo compose default) fetches/loads the four
+public-license sources in a background thread at startup into the cache
+volume (`RAGSUITE_DATA_DIR`, demo: named volume `rag-datasets` at
+`/data/datasets`), verifies manifest SHA-256 before serving from cache, and
+falls back to the synthetic seed per project on any failure. Badges, sample
+questions and `trace.serving` reflect the actual state (`real` / `loading` /
+`fallback` / `synthetic`) from `GET /ready` / `GET /projects/{id}` — never
+static text. NC/GPL/NC-ND sources have no serving fetcher code path; they
+load only with explicit `REAL_DATA_LOCAL_ONLY=1` plus a pre-fetched local
+cache (local/research use, never public serving, never committed).
+
+| Project | Serving corpus | License | Notes |
+|---|---|---|---|
+| semantic-hr | **Real: U.S. OPM federal HR pages** (8 pages, ~124 chunks) | Public domain (17 U.S.C. §105) | Federal-employee policy, labeled as such; not a private handbook |
+| hybrid-legal | **Real: CUAD v1 sample** (20 contracts, 146 QA, expert-labeled clause windows indexed) | CC BY 4.0, attribution in badge + citations | `REAL_DATA_CUAD_CONTRACTS` tunes sample; CUAD_v1.json ~40 MB cached once |
+| graph-aml | Synthetic seed | Elliptic CC BY-NC-ND 4.0 (Kaggle login) | Real graph is local/research eval only |
+| hierarchical-filings | Synthetic seed | FinanceBench CC BY-NC 4.0; EDGAR pending declared SEC contact | Eval-only until EDGAR contact provided |
+| multimodal-claims | Synthetic seed | ChartQA GPL-3.0 | Not served publicly; images never redistributed |
+| agentic-servicedesk | Synthetic seed | Support tickets CC BY-NC 4.0, provenance undocumented | Not served publicly |
+| corrective-support | **Real: MultiWOZ 2.2 dialogues** (100) | Apache-2.0 | CRAG grade/rewrite preserved; approved-fallback empty in real mode so weak evidence abstains |
+| selfrag-clinical | **Real: PubMedQA pqa_labeled sample** (100 QA, ~330 chunks) | MIT dataset; abstracts retain publisher rights | Research QA only — not clinical advice (disclaimer in badge/answers) |
+| adaptive-router | Synthetic seed | Derived labels inherit mixed licenses | Router mechanism demo |
+| raft-underwriting | Synthetic seed (base RAG) | Derived sets are training/eval artifacts | No model trained; trace says so |
 
 ## HR dataset — honest finding
 

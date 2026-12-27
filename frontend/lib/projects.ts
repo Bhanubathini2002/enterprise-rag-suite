@@ -133,6 +133,9 @@ export interface DatasetInfo {
   attribution?: string;
   mode?: string;
   kind?: string;
+  serving?: string; // synthetic | loading | real | fallback (actual API state)
+  disclaimer?: string;
+  real_dataset?: string;
 }
 export const SYNTHETIC_DATASET: DatasetInfo = {
   name: "Synthetic seed data",

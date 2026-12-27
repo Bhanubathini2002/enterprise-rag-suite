@@ -121,3 +121,27 @@ HF returned `402 Payment Required` for new Docker Spaces on free cpu-basic
 - Frontend down, api up: `docker logs enterprise-rag-suite-frontend`;
   Caddy upstream is 3401 (frontend). Rollback to api-only: point Caddy
   back to 3400 (backup in /etc/caddy/Caddyfile.bak-rag-*) and reload.
+
+## Real-data serving (cache volume + fallback)
+
+- Demo compose sets `REAL_DATA_SERVING=1`, `RAGSUITE_DATA_DIR=/data/datasets`
+  on named volume `rag-datasets`. First boot fetches OPM pages, CUAD_v1.json
+  (~40 MB, cached raw + normalized JSONL), MultiWOZ dialogues, PubMedQA rows
+  in a background thread — `/health` answers immediately, projects flip
+  `loading -> real` individually; check `GET /ready` `serving` detail.
+  Subsequent boots load from cache after manifest SHA-256 verification
+  (no network needed). Hash mismatch/unreadable cache -> refetch; fetch
+  failure -> that project stays on synthetic seed (`state: fallback`,
+  badge says so). Nothing here blocks or crashes the API.
+- Disk: volume holds ~40 MB CUAD raw + a few MB JSONL. Inspect:
+  `docker volume ls | grep rag-datasets`;
+  `docker exec enterprise-rag-suite-api ls -la /data/datasets`.
+- Force refresh: remove the volume (data re-fetches next boot; synthetic
+  serves meanwhile): `docker compose -f docker-compose.demo.yml down &&
+  docker volume rm enterprise-rag-suite_rag-datasets` (confirm exact name
+  with `docker volume ls` first). Disable entirely: `REAL_DATA_SERVING=0`
+  in server `.env`, recreate api — all projects synthetic.
+- NC/GPL/NC-ND sources (FinanceBench, tickets, Elliptic, ChartQA, SciFact)
+  have no serving fetcher. `REAL_DATA_LOCAL_ONLY=1` + a pre-fetched local
+  cache enables them for local/research only — never set it on the public
+  demo. PubMedQA badge/answers carry the research-only disclaimer.
