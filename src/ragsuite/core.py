@@ -156,6 +156,9 @@ class Chunk:
             "page": self.page,
             "region": self.region,
             "modality": self.modality,
+            # Source text for the citations panel + LLM grounding. Already
+            # PII-redacted at ingest; truncated to bound payload size.
+            "snippet": self.text[:600],
         }
 
 

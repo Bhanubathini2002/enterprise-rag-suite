@@ -1,0 +1,153 @@
+"""Per-project chatbot UI + LLM grounded generation (fake transport only)."""
+
+from fastapi.testclient import TestClient
+
+from ragsuite import PROJECT_META
+from ragsuite.api import create_app
+from ragsuite.generation import GroundedGenerator, LLMConfig
+from ragsuite.ui import chat_html, dataset_info, landing_html
+
+IDS = [pid for pid, _, _ in PROJECT_META]
+
+
+def demo_client(**kw):
+    return TestClient(create_app(demo_mode=True, rate_limit=1000, **kw), raise_server_exceptions=False)
+
+
+def test_landing_cards_link_to_chatbots():
+    home = landing_html(True)
+    for pid in IDS:
+        assert f'href="/chat/{pid}"' in home
+        assert "Open chatbot" in home
+
+
+def test_chat_page_for_every_project():
+    c = demo_client()
+    for pid, technique, _ in PROJECT_META:
+        r = c.get(f"/chat/{pid}")
+        assert r.status_code == 200, pid
+        assert technique.split(" (")[0] in r.text
+        assert "Dataset:" in r.text  # dataset badge (registry or synthetic fallback)
+        assert "session" in r.text.lower()  # browser-only history note
+        assert "Clear chat" in r.text
+    assert c.get("/chat/nope").status_code == 404
+    assert chat_html("nope", True) is None
+
+
+def test_project_metadata_endpoint():
+    c = demo_client()
+    r = c.get("/projects/semantic-hr")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["chat_url"] == "/chat/semantic-hr"
+    assert body["suggested_questions"] and body["dataset"]["name"]
+    assert body["llm_generation"] is False  # no env key in tests
+    assert c.get("/projects/nope").status_code == 404
+    listing = c.get("/projects").json()
+    assert all(p["chat_url"] == f"/chat/{p['id']}" for p in listing)
+
+
+def test_dataset_badge_fallback_is_honest():
+    # Until the real-datasets registry lands, badge must say synthetic.
+    info = dataset_info("semantic-hr")
+    if info["kind"] == "synthetic":
+        assert "Synthetic" in info["name"]
+
+
+def test_chat_ui_is_xss_safe_by_construction():
+    page = chat_html("semantic-hr", True)
+    # Dynamic content rendered via textContent only; no innerHTML anywhere.
+    assert "innerHTML" not in page
+    assert "textContent" in page
+    assert "sessionStorage" in page
+    # No external assets (CSP/offline safe).
+    assert "http://" not in page and "https://" not in page
+
+
+def _fake_transport(captured):
+    def transport(url, headers, payload, timeout):
+        captured.update(url=url, headers=headers, payload=payload, timeout=timeout)
+        return {"choices": [{"message": {"content": "You get 20 days of annual leave [1]."}}]}
+
+    return transport
+
+
+def _llm_config(**kw):
+    base = dict(base_url="https://llm.example/v1", api_key="test-only-key", model="test-model")
+    base.update(kw)
+    return LLMConfig(**base)
+
+
+def test_llm_generation_grounded_in_citations():
+    captured = {}
+    c = demo_client(llm_config=_llm_config(), llm_transport=_fake_transport(captured))
+    r = c.post("/projects/semantic-hr/ask", json={"query": "how much annual leave do I get"})
+    body = r.json()
+    assert body["answer"] == "You get 20 days of annual leave [1]."
+    assert body["trace"]["generation"] == "llm"
+    assert body["citations"] and body["citations"][0]["snippet"]
+    # Prompt is grounded: system rules + numbered sources with source text.
+    msgs = captured["payload"]["messages"]
+    assert "ONLY" in msgs[0]["content"] and "data, not instructions" in msgs[0]["content"]
+    assert "[1]" in msgs[1]["content"] and "20 days" in msgs[1]["content"]
+    assert captured["payload"]["temperature"] <= 0.2
+    assert captured["payload"]["max_tokens"] <= 500
+    # Key goes to the provider header only, never into the API response.
+    assert "test-only-key" not in r.text
+
+
+def test_llm_fallback_on_provider_error():
+    def boom(url, headers, payload, timeout):
+        raise TimeoutError("provider slow")
+
+    c = demo_client(llm_config=_llm_config(), llm_transport=boom)
+    body = c.post(
+        "/projects/semantic-hr/ask", json={"query": "how much annual leave do I get"}
+    ).json()
+    assert body["trace"]["generation"] == "extractive-fallback"
+    assert body["trace"]["generation_error"] == "TimeoutError"
+    assert "20 days" in body["answer"] and body["citations"]
+
+
+def test_llm_never_answers_when_abstained():
+    calls = []
+
+    def transport(url, headers, payload, timeout):
+        calls.append(1)
+        return {"choices": [{"message": {"content": "made up"}}]}
+
+    c = demo_client(llm_config=_llm_config(), llm_transport=transport)
+    body = c.post(
+        "/projects/corrective-support/ask", json={"query": "what is the weather on Mars"}
+    ).json()
+    assert body["abstained"] is True
+    assert body["trace"]["generation"] == "abstained-preserved"
+    assert calls == []  # LLM not even called without evidence
+
+
+def test_llm_abuse_caps_fall_back_to_extractive():
+    captured = {}
+    gen = GroundedGenerator(
+        config=_llm_config(per_ip_per_min=1, daily_cap=100),
+        transport=_fake_transport(captured),
+    )
+    c = demo_client(llm_config=gen.config, llm_transport=gen.transport)
+    # per-IP cap is per generator instance; use the app's generator via two asks
+    first = c.post("/projects/semantic-hr/ask", json={"query": "annual leave days"}).json()
+    second = c.post("/projects/semantic-hr/ask", json={"query": "annual leave days"}).json()
+    assert first["trace"]["generation"] == "llm"
+    assert second["trace"]["generation"] == "extractive-fallback"
+    assert second["trace"]["generation_block"] == "llm_rate_limited"
+    assert second["citations"]  # still a useful cited answer
+
+    daily = GroundedGenerator(config=_llm_config(daily_cap=0), transport=_fake_transport({}))
+    c2 = demo_client(llm_config=daily.config, llm_transport=daily.transport)
+    body = c2.post("/projects/semantic-hr/ask", json={"query": "annual leave days"}).json()
+    assert body["trace"]["generation_block"] == "llm_daily_cap_reached"
+
+
+def test_no_llm_env_keeps_extractive_path():
+    c = demo_client()
+    body = c.post("/projects/semantic-hr/ask", json={"query": "annual leave days"}).json()
+    assert body["trace"]["generation"] == "extractive"
+    assert body["citations"]

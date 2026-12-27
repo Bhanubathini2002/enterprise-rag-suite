@@ -297,6 +297,7 @@ class GraphAML:
                     "page": None,
                     "region": "",
                     "modality": "graph",
+                    "snippet": desc,
                 }
             )
         risk = "elevated: shared device with " + ", ".join(shared) if shared else "no shared-device signal"
