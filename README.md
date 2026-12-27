@@ -50,16 +50,18 @@ Per-project architecture, data model, failure modes and SLOs: [docs/projects.md]
 ## Live status
 
 - **Live demo:** https://rag.187-4-213-4.sslip.io — deployed 2026-12-27 on the
-  maintainer's VPS via GitHub Actions CD
-  ([run 52100045789](https://github.com/Bhanubathini2002/enterprise-rag-suite/actions/runs/52100045789),
-  success in 2m53s) and verified from outside: `/health`, landing `/`, `/docs`
-  all 200 over TLS; one ask per project answered with citations; CRAG abstained
-  on an out-of-scope question; ingest/metrics gated (403) in demo mode.
-  Demo shape: single api container (`docker-compose.demo.yml`, `DEMO_MODE=1`,
-  synthetic data, no LLM keys, 127.0.0.1:3400, 512m/0.5cpu limits) behind
-  Caddy. Pushes to `main` touching `src/**`, `Dockerfile`,
-  `docker-compose.demo.yml`, `deploy/**`, or the CD workflow auto-deploy
-  (`vars.VPS_DEPLOY_ENABLED=true`; see `docs/RUNBOOK.md`).
+  maintainer's VPS via GitHub Actions CD (images built in Actions, pushed to
+  GHCR, VPS pull-only; [run 52104660192](https://github.com/Bhanubathini2002/enterprise-rag-suite/actions/runs/52104660192),
+  success) and verified from outside: landing `/` links to all 10
+  `/chat/{project_id}` CopilotKit chatbots (unknown project 404), `/health`
+  200 over TLS, semantic/HR and hybrid/legal asks answered with citations via
+  the Grok-proxy LLM path (`generation: llm`, `grok-4.7`), CRAG abstained on
+  an out-of-scope question, and ingest/metrics/direct-ask are not publicly
+  routed (404; API is compose-internal behind the frontend). Demo shape:
+  api (127.0.0.1:3400) + frontend (127.0.0.1:3401) containers
+  (`docker-compose.demo.yml`, `DEMO_MODE=1`, synthetic seed serving, each
+  512m/0.5cpu) behind Caddy. Pushes to `main` touching app/frontend/deploy
+  paths auto-deploy (`vars.VPS_DEPLOY_ENABLED=true`; see `docs/RUNBOOK.md`).
 - **GitHub (public, MIT):** https://github.com/Bhanubathini2002/enterprise-rag-suite — CI green.
 - **Hugging Face Spaces (alternative):** attempted 2026-12-27; HF returns
   `402 Payment Required` for new Docker Spaces on free cpu-basic (PRO
