@@ -1,0 +1,12 @@
+# Example reverse proxy for the production VPS (automatic HTTPS via sslip.io host).
+rag.187-4-213-4.sslip.io {
+    reverse_proxy 127.0.0.1:8000
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+    }
+    request_body {
+        max_size 1MB
+    }
+}

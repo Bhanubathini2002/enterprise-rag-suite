@@ -1,0 +1,29 @@
+# Production VPS stack (see docs/RUNBOOK.md — requires deploy key + secrets).
+services:
+  api:
+    image: enterprise-rag-suite:${IMAGE_TAG:-latest}
+    build: .
+    restart: unless-stopped
+    environment:
+      API_KEY: "${API_KEY:?set API_KEY}"
+      JWT_SECRET: "${JWT_SECRET:-}"
+      DATABASE_URL: "postgresql://rag:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/rag"
+      REDIS_URL: "redis://redis:6379/0"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://api.openai.com/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-gpt-4o-mini}"
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: [postgres, redis]
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_DB: rag
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}"
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes: ["redisdata:/data"]
+volumes: {pgdata: {}, redisdata: {}}

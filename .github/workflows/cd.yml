@@ -1,0 +1,23 @@
+name: cd-vps
+# Inert until VPS deploy key + secrets are installed (docs/RUNBOOK.md).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["src/**", "Dockerfile", "docker-compose.prod.yml"]
+jobs:
+  deploy:
+    if: ${{ vars.VPS_DEPLOY_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh && printf '%s' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          rsync -az --exclude .venv --exclude .git ./ "$VPS_USER@$VPS_HOST:~/enterprise-rag-suite/"
+          ssh "$VPS_USER@$VPS_HOST" 'cd ~/enterprise-rag-suite && docker compose -f docker-compose.prod.yml up -d --build && curl -sf localhost:8000/health'

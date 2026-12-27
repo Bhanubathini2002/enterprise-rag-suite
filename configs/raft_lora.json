@@ -1,0 +1,18 @@
+{
+  "base_model": "meta-llama/Llama-3.1-8B-Instruct",
+  "method": "LoRA (RAFT)",
+  "r": 16,
+  "alpha": 32,
+  "dropout": 0.05,
+  "target_modules": [
+    "q_proj",
+    "k_proj",
+    "v_proj",
+    "o_proj"
+  ],
+  "lr": 0.0001,
+  "epochs": 3,
+  "batch_size": 8,
+  "max_seq_len": 2048,
+  "note": "Config only. Training requires a GPU host; not run in this repo's tests."
+}
