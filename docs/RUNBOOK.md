@@ -1,14 +1,18 @@
 # Runbook
 
-## Deploy (VPS live demo — prepared, gated, ONE manual step left)
+## Deploy (VPS live demo — LIVE since 2026-12-27)
 
-Everything is wired except installing the deploy public key on the VPS.
-Repo secrets already set (names only): `VPS_SSH_KEY` (dedicated ed25519 private
-key, exists only as a GitHub secret), `VPS_HOST`, `VPS_USER`. CD is gated on
-repo variable `VPS_DEPLOY_ENABLED == 'true'` — currently unset, so pushes do
-not deploy.
+Live at https://rag.187-4-213-4.sslip.io. First deploy: GitHub Actions run
+52100045789 (success, 2m53s), verified from outside (health/landing/docs 200,
+one cited ask per project, CRAG abstention, ingest/metrics 403 in demo mode,
+existing chatbot/Grafana/Langfuse sites unaffected). Caddy site installed by
+the deploy script (backup `/etc/caddy/Caddyfile.bak-rag-20261227111652`).
+Repo secrets (names only): `VPS_SSH_KEY` (dedicated ed25519 private key,
+exists only as a GitHub secret), `VPS_HOST`, `VPS_USER`. Repo variable
+`VPS_DEPLOY_ENABLED=true`, so pushes to `main` touching the CD paths
+auto-deploy; set it to `false` to stop CD (see Rollback).
 
-**The one manual step** — run on the VPS as root (idempotent):
+**Deploy key install** (already done 2026-12-27; kept for rebuilds — run on the VPS as root, idempotent):
 
 ```bash
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && grep -qxF 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIANyJj18EPW3lZrrbMRNcACdTAVy+lzb1LLSX4Y9z1 github-actions-deploy@enterprise-rag-suite' ~/.ssh/authorized_keys 2>/dev/null || echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFIANyJj18EPW3lZrrbMRNcACdTAVy+lzb1LLSX4Y9z1 github-actions-deploy@enterprise-rag-suite' >> ~/.ssh/authorized_keys; chmod 600 ~/.ssh/authorized_keys
@@ -16,7 +20,7 @@ mkdir -p ~/.ssh && chmod 700 ~/.ssh && grep -qxF 'ssh-ed25519 AAAAC3NzaC1lZDI1NT
 
 Deploy public key fingerprint: `SHA256:EbhnYlpGLWA/Dsyiui/4cMdQsLVRcEkpnGqOZTfqg0o`.
 
-**Then enable + dispatch (maintainer):**
+**Enable + dispatch (already done; for rebuilds):**
 
 ```bash
 gh variable set VPS_DEPLOY_ENABLED -R Bhanubathini2002/enterprise-rag-suite --body true

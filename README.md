@@ -49,21 +49,24 @@ Per-project architecture, data model, failure modes and SLOs: [docs/projects.md]
 
 ## Live status
 
+- **Live demo:** https://rag.187-4-213-4.sslip.io — deployed 2026-12-27 on the
+  maintainer's VPS via GitHub Actions CD
+  ([run 52100045789](https://github.com/Bhanubathini2002/enterprise-rag-suite/actions/runs/52100045789),
+  success in 2m53s) and verified from outside: `/health`, landing `/`, `/docs`
+  all 200 over TLS; one ask per project answered with citations; CRAG abstained
+  on an out-of-scope question; ingest/metrics gated (403) in demo mode.
+  Demo shape: single api container (`docker-compose.demo.yml`, `DEMO_MODE=1`,
+  synthetic data, no LLM keys, 127.0.0.1:3400, 512m/0.5cpu limits) behind
+  Caddy. Pushes to `main` touching `src/**`, `Dockerfile`,
+  `docker-compose.demo.yml`, `deploy/**`, or the CD workflow auto-deploy
+  (`vars.VPS_DEPLOY_ENABLED=true`; see `docs/RUNBOOK.md`).
 - **GitHub (public, MIT):** https://github.com/Bhanubathini2002/enterprise-rag-suite — CI green.
-- **Live demo deploy:** attempted on Hugging Face Spaces (Docker) on 2026-12-27;
-  HF now returns `402 Payment Required` for new Docker Spaces on free cpu-basic
-  (PRO subscription required), so no live URL is claimed. One command deploys it
-  once available: `scripts/deploy_hf.sh`. Until then run the demo locally with
-  `DEMO_MODE=1 make run` or `docker build -t ragsuite . && docker run -e DEMO_MODE=1 -p 8000:8000 ragsuite`.
-- **VPS live demo (chosen host):** CD is fully prepared and gated off
-  (`vars.VPS_DEPLOY_ENABLED` unset). Repo secrets `VPS_SSH_KEY`/`VPS_HOST`/`VPS_USER`
-  are set; the workflow pins the VPS host key, rsyncs to `/opt/enterprise-rag-suite`,
-  and runs the demo shape (`docker-compose.demo.yml`: single api container,
-  `DEMO_MODE=1`, synthetic data, no LLM keys, 127.0.0.1:3400, 512m/0.5cpu limits)
-  behind Caddy at https://rag.187-4-213-4.sslip.io. Remaining: ONE manual step —
-  install the deploy public key on the VPS (exact command in `docs/RUNBOOK.md`),
-  then enable the variable and dispatch CD. No VPS deployment has happened yet.
-  `docker-compose.prod.yml` remains the full enterprise shape (Postgres+pgvector/Redis).
+- **Hugging Face Spaces (alternative):** attempted 2026-12-27; HF returns
+  `402 Payment Required` for new Docker Spaces on free cpu-basic (PRO
+  required). `scripts/deploy_hf.sh` deploys in one command if that changes.
+- `docker-compose.prod.yml` remains the full enterprise shape
+  (Postgres+pgvector/Redis) for real deployments; the shared VPS runs only
+  the demo shape.
 
 ## Run it
 
